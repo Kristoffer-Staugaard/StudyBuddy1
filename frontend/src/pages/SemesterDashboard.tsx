@@ -5,6 +5,7 @@ import { useParams } from "react-router";
 import { api, type Phase, type Progress, type SemesterDetail } from "../api";
 import { CourseCard } from "../components/CourseCard";
 import { ErrorState, Loading } from "../components/States";
+import { ThisWeek } from "../components/ThisWeek";
 import { WeekStrip } from "../components/WeekStrip";
 import { formatLong, formatWithYear } from "../dates";
 import { STATE_STYLE, stateLabel } from "../labels";
@@ -40,6 +41,8 @@ export function SemesterDashboard() {
       <WeekStrip sem={sem} />
 
       {progress && <OverallBanner progress={progress} />}
+
+      <ThisWeek sem={sem} />
 
       <section>
         <div className="mb-3 flex items-baseline justify-between">

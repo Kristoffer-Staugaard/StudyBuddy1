@@ -216,3 +216,30 @@ async def test_overview_mentions_course_downloads_in_the_inbox(api, tmp_path, mo
         overview = texts(await client.call_tool("overview", {}))
     assert "- Sheet 6.pdf: 1 new PDF (DS820)" in overview
     assert "Bank statement" not in overview  # not course material: never sent to Claude
+
+
+@pytest.mark.anyio
+async def test_overview_lists_upcoming_classes(api):
+    from datetime import UTC, datetime, timedelta
+
+    from studybuddy.models import ClassSession, Course
+    db = mcp_server.session_factory()
+    courses = {c.code: c.id for c in db.query(Course)}
+    soon = datetime.now(UTC).replace(tzinfo=None, minute=0, second=0, microsecond=0) + timedelta(days=1)
+    db.add_all([
+        ClassSession(uid="a", course_id=courses["DS820"], kind="lecture", starts_at=soon, ends_at=soon + timedelta(hours=2),
+                     room="Odense U55", topic="Sets and set operations\n(sections 2.1 and 2.2)"),
+        ClassSession(uid="b", course_id=courses["DS827"], kind="exercise_class", team="h3e", starts_at=soon + timedelta(hours=3),
+                     ends_at=soon + timedelta(hours=5), room="Odense U168", topic="CANCELLED", cancelled=True),
+        ClassSession(uid="c", course_id=courses["DS820"], kind="lecture", starts_at=soon + timedelta(days=9),
+                     ends_at=soon + timedelta(days=9, hours=2), room="Odense U55", topic="Too far ahead"),
+    ])
+    db.commit()
+    db.close()
+
+    async with Client(mcp_server.server) as client:
+        overview = texts(await client.call_tool("overview", {}))
+    assert "Classes in the next 7 days" in overview
+    assert "DS820 lecture, Odense U55: Sets and set operations (sections 2.1 and 2.2)" in overview
+    assert "DS827 exercise class, Odense U168: CANCELLED" in overview
+    assert "Too far ahead" not in overview

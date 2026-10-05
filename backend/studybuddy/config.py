@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # The Inbox shows new course PDFs and zips from this folder ("" switches it off).
     inbox_dir: str = str(Path.home() / "Downloads")
     inbox_days: int = 30  # only files modified this recently
+    # Private subscription link of the itslearning calendar (itslearning → Calendar → … → Subscribe).
+    # Anyone with it can read the calendar: keep it here in .env, never in git.
+    itslearning_calendar: str = ""
+    timezone: str = "Europe/Copenhagen"  # for class times and week boundaries
 
     @property
     def db_url(self) -> str:

@@ -327,3 +327,54 @@ class InboxSkip(BaseModel):
 
 class InboxIgnoreIn(BaseModel):
     pdfs: list[InboxSkip] = Field(max_length=2000)
+
+
+# --- Timetable (itslearning calendar) ----------------------------------------------------
+
+from studybuddy.models import SessionKind  # noqa: E402
+
+
+class SessionLink(BaseModel):
+    """Material that goes with a class: slides for a lecture, the exercise sheet for an exercise class."""
+
+    type: Literal["material", "sheet"]  # opens in the PDF viewer / in the workspace
+    id: int
+    title: str
+    named: bool  # the session's topic names it ("Chapter 5", "Exercise Set 2"); else it's from the same week
+
+
+class ClassSessionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    course_id: int
+    kind: SessionKind
+    team: str | None
+    starts_at: datetime
+    ends_at: datetime
+    room: str
+    teacher: str
+    topic: str
+    cancelled: bool
+    links: list[SessionLink] = []
+
+    @field_validator("starts_at", "ends_at")
+    @classmethod
+    def _assume_utc(cls, v: datetime) -> datetime:
+        return v if v.tzinfo else v.replace(tzinfo=UTC)
+
+
+class TimetableStatus(BaseModel):
+    configured: bool  # is there a calendar link in .env?
+    synced_at: datetime | None  # last successful fetch
+    error: str | None  # why the last fetch failed
+
+    @field_validator("synced_at")
+    @classmethod
+    def _assume_utc(cls, v: datetime | None) -> datetime | None:
+        return v if v is None or v.tzinfo else v.replace(tzinfo=UTC)
+
+
+class TimetableOut(TimetableStatus):
+    week_start: date
+    sessions: list[ClassSessionOut]

@@ -15,6 +15,8 @@ Open http://localhost:5173. `make help` lists every command.
 
 **Inbox:** course PDFs and zips you download (e.g. from itslearning) show up under **Inbox** in the header, with a count in the tab title, as soon as you switch back to the StudyBuddy tab. Only PDFs that aren't in the library yet count, so downloading a whole itslearning folder again shows just the new files. *Add…* opens the same review as dragging the file in; *Dismiss*, or unticking a file in the review, means it won't be suggested again. Files that match no course are listed under "Other downloads". It looks at `~/Downloads` (files from the last 30 days); change with `STUDYBUDDY_INBOX_DIR` in `.env`, or set it empty to switch the Inbox off. The first time, macOS may ask whether Terminal may access Downloads: allow it.
 
+**Timetable:** with your itslearning calendar link in `.env` (`STUDYBUDDY_ITSLEARNING_CALENDAR=…`, from itslearning → Calendar → … → Subscribe), the dashboard shows **This week**: each lecture, exercise class and lab with time, room and the topic the teacher wrote; cancelled sessions are marked. Lectures link to their slides and exercise classes to their sheet (what the topic names, e.g. "Chapter 5" or "Exercise Set 2", otherwise that week's). ‹ › browse other weeks; each course page shows its next class, and the tutor's overview lists the coming week's classes. It's fetched at most once an hour (or with *Refresh*); past weeks are kept after itslearning drops them. Keep the link out of git and chats: anyone with it can read your calendar. Only starred courses are in the feed.
+
 **Tracking progress:** every PDF of type *Exercise sheet* or *Graded assignment* becomes a sheet on its course page (click a course on the dashboard). Tick a sheet off as a whole, or split it into exercises with quick entry, e.g. `1-6, 7a-c, (8)`: ranges, lettered parts, and `(…)` for optional ones. Click an exercise to mark it done on your own / with hints / after seeing the solution, in progress or skipped (keys 1–3, i, s, n). Quizzes, e-tests and hand-ins without a PDF are added with **+ Deadline**.
 
 **Working on exercises:** click *Work on this* on a sheet (or *Open in workspace* on an exercise). The sheet's PDF is on the left (switch to any of the course's PDFs, e.g. the textbook); on the right you answer each exercise as Notes (Markdown + LaTeX with live preview and a symbol bar), Photos (drop, paste ⌘V, or pick; iPhone HEIC works) or Python (runs in the browser via Pyodide, loaded from cdn.jsdelivr.net the first time; numpy/matplotlib/sympy load automatically; `input()` reads from *Program input*). Everything autosaves; starting work marks an exercise *in progress*, and marking it done keeps a snapshot of the answer.
@@ -35,6 +37,7 @@ backend/studybuddy/   FastAPI app (Python)
   api.py              semester endpoints
   materials.py        upload → review → library endpoints (list, view, edit, delete)
   inbox.py            the Inbox: new course PDFs/zips in Downloads (fingerprints vs. the library)
+  timetable.py        class timetable from the itslearning calendar feed (iCal)
   guess.py            guesses course/week/type for an uploaded PDF (pure functions, unit-tested)
   pdf.py              reads PDFs (page count, first-page text) with PyMuPDF
   storage.py          where files live: data/staging → data/files/<semester>/<course>/<week>/

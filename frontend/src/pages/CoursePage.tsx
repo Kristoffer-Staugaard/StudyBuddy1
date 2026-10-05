@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 
 import { api, type Sheet, type SheetKind } from "../api";
 import { ErrorState, Loading } from "../components/States";
+import { NextClass } from "../components/ThisWeek";
 import { STATE_STYLE, stateLabel } from "../labels";
 import { NewSheetDialog } from "../progress/NewSheetDialog";
 import { SheetCard } from "../progress/SheetCard";
@@ -90,6 +91,7 @@ export function CoursePage() {
             </span>
           )}
         </div>
+        <NextClass course={course} slug={sem.slug} />
         {p.unsplit_sheets > 0 && (
           <p className="rounded-lg bg-zinc-100 px-3 py-2 text-sm text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">
             {p.unsplit_sheets} sheet{p.unsplit_sheets === 1 ? " isn't" : "s aren't"} split into exercises yet, so each

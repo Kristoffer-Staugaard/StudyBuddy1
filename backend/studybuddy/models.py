@@ -201,6 +201,41 @@ class AnswerPhoto(Base):
     exercise: Mapped[Exercise] = relationship(back_populates="photos")
 
 
+SessionKind = Literal["lecture", "exercise_class", "lab", "other"]
+
+
+class ClassSession(Base):
+    """A scheduled class from the itslearning calendar: lecture, exercise class or lab. Kept after
+    it drops out of the feed (which only reaches about two weeks back), so past topics stay."""
+
+    __tablename__ = "class_session"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uid: Mapped[str] = mapped_column(String(256), unique=True)  # the calendar event's permanent id
+    course_id: Mapped[int] = mapped_column(ForeignKey("course.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # SessionKind
+    team: Mapped[str | None] = mapped_column(String(16))  # "h1e"; None for lectures
+    starts_at: Mapped[datetime] = mapped_column(index=True)  # UTC
+    ends_at: Mapped[datetime]  # UTC
+    room: Mapped[str] = mapped_column(String(128), default="")
+    teacher: Mapped[str] = mapped_column(String(128), default="")
+    topic: Mapped[str] = mapped_column(Text, default="")  # what the teacher wrote, often empty
+    cancelled: Mapped[bool] = mapped_column(default=False)
+
+    course: Mapped[Course] = relationship()
+
+
+class FeedSync(Base):
+    """When an outside feed (the itslearning calendar) was last fetched, and whether it worked."""
+
+    __tablename__ = "feed_sync"
+
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)  # "itslearning"
+    tried_at: Mapped[datetime]  # UTC
+    synced_at: Mapped[datetime | None]  # last time it worked, UTC
+    error: Mapped[str | None] = mapped_column(String(512))  # user-facing; never contains the link
+
+
 class InboxFile(Base):
     """A PDF or zip found in the inbox folder (Downloads), and the PDFs in it. A cache of the
     folder: a row is re-read when its file changes and deleted when the file is gone."""

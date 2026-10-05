@@ -243,6 +243,40 @@ export interface Inbox {
   items: InboxItem[];
 }
 
+export type SessionKind = "lecture" | "exercise_class" | "lab" | "other";
+
+export interface SessionLink {
+  type: "material" | "sheet"; // opens in the PDF viewer / in the workspace
+  id: number;
+  title: string;
+  named: boolean; // the topic names it ("Chapter 5", "Exercise Set 2"); else it's from the same week
+}
+
+export interface ClassSession {
+  id: number;
+  course_id: number;
+  kind: SessionKind;
+  team: string | null; // "h1e"; null for lectures
+  starts_at: string; // UTC ISO; show in local time
+  ends_at: string;
+  room: string;
+  teacher: string;
+  topic: string; // what the teacher wrote, often empty
+  cancelled: boolean;
+  links: SessionLink[];
+}
+
+export interface TimetableStatus {
+  configured: boolean; // is there an itslearning calendar link in .env?
+  synced_at: string | null;
+  error: string | null;
+}
+
+export interface Timetable extends TimetableStatus {
+  week_start: string;
+  sessions: ClassSession[];
+}
+
 export interface InboxSkip {
   sha256: string;
   filename: string;
@@ -358,6 +392,10 @@ export const api = {
     return new File([blob], item.name, { type: item.kind === "zip" ? "application/zip" : "application/pdf" });
   },
   ignoreInInbox: (pdfs: InboxSkip[]) => request<void>("/inbox/ignore", json("POST", { pdfs })),
+
+  timetable: (slug: string, week: string) => request<Timetable>(`/semesters/${slug}/timetable?week=${week}`),
+  syncTimetable: () => request<TimetableStatus>("/timetable/sync", { method: "POST" }),
+  nextClass: (courseId: number) => request<ClassSession | null>(`/courses/${courseId}/next-class`),
 };
 
 export const materialFileUrl = (id: number) => `/api/materials/${id}/file`;

@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import pymupdf
 from fastapi import HTTPException
@@ -23,7 +24,7 @@ from mcp_types import ToolAnnotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from studybuddy import books, inbox, pages, sheets, storage
+from studybuddy import books, inbox, pages, sheets, storage, timetable
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 from studybuddy.models import Course, Exercise, Material, Semester, Sheet
@@ -205,6 +206,22 @@ def overview() -> str:
                 sheet = db.get(Sheet, d.sheet_id)
                 policy = {"no_ai": "NO AI", "hints_only": "hints only", "full": "full help"}[sheet.ai_policy]
                 lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy})")
+        timetable.sync(db)  # at most once an hour; does nothing without a calendar link
+        classes = timetable.with_links(db, timetable.upcoming(db, sem, days=7))
+        if classes:
+            tz = ZoneInfo(settings.timezone)
+            lines += ["", "Classes in the next 7 days (itslearning timetable):"]
+            for s in classes[:14]:
+                c = next(c for c in sem.courses if c.id == s.course_id)
+                what = {"lecture": "lecture", "exercise_class": "exercise class", "lab": "lab"}.get(s.kind, "class")
+                line = f"- {s.starts_at.astimezone(tz):%a %-d %b %H:%M} {c.code} {what}, {s.room}"
+                if s.cancelled:
+                    line += ": CANCELLED"
+                elif s.topic:
+                    line += ": " + " ".join(s.topic.split())[:160]
+                if s.links:
+                    line += " [" + ", ".join(f"{link.type} {link.id}" for link in s.links[:3]) + "]"
+                lines.append(line)
         # As of the web app's last look at Downloads. Downloads with no recognised course are left
         # out: they may well be private files that aren't course material.
         waiting = [i for i in inbox.items(db, sem, today) if i.course_ids]
