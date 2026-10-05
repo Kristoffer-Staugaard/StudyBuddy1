@@ -8,7 +8,7 @@ import { useMatch, useSearchParams } from "react-router";
 import { api, type Course, type MaterialKind, type UploadAnalysis } from "../api";
 import { useToast } from "../components/Toast";
 import { expandZips, isZip, type DroppedFile } from "./expandZips";
-import { UploadDialog } from "./UploadDialog";
+import { isSkipped, UploadDialog } from "./UploadDialog";
 
 export interface UploadRow {
   key: string;
@@ -188,6 +188,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     }
     await queryClient.invalidateQueries({ queryKey: ["materials", slug] });
     if (added === todo.length) {
+      const skipped = rows.filter(isSkipped);
+      if (skipped.length > 0) {
+        await api
+          .ignoreInInbox(skipped.map((r) => ({ sha256: r.analysis!.upload_id, filename: r.file.name })))
+          .catch(() => {}); // only affects what the Inbox suggests; not worth failing the upload for
+      }
+      void queryClient.invalidateQueries({ queryKey: ["inbox", slug] });
       close();
       toast(`Added ${added} file${added === 1 ? "" : "s"}`);
     }

@@ -13,6 +13,8 @@ Open http://localhost:5173. `make help` lists every command.
 
 **Adding material:** drag PDFs or zip files anywhere onto the app (or click Upload). Zips are unpacked in the browser (nested zips too); only the PDFs inside are added, and other files are listed as skipped. Each PDF's course, week and type are guessed from its filename, the folders it sat in inside the zip, its first page, and the date the PDF was created; check them in the review table and click Add.
 
+**Inbox:** course PDFs and zips you download (e.g. from itslearning) show up under **Inbox** in the header, with a count in the tab title, as soon as you switch back to the StudyBuddy tab. Only PDFs that aren't in the library yet count, so downloading a whole itslearning folder again shows just the new files. *Add…* opens the same review as dragging the file in; *Dismiss*, or unticking a file in the review, means it won't be suggested again. Files that match no course are listed under "Other downloads". It looks at `~/Downloads` (files from the last 30 days); change with `STUDYBUDDY_INBOX_DIR` in `.env`, or set it empty to switch the Inbox off. The first time, macOS may ask whether Terminal may access Downloads: allow it.
+
 **Tracking progress:** every PDF of type *Exercise sheet* or *Graded assignment* becomes a sheet on its course page (click a course on the dashboard). Tick a sheet off as a whole, or split it into exercises with quick entry, e.g. `1-6, 7a-c, (8)`: ranges, lettered parts, and `(…)` for optional ones. Click an exercise to mark it done on your own / with hints / after seeing the solution, in progress or skipped (keys 1–3, i, s, n). Quizzes, e-tests and hand-ins without a PDF are added with **+ Deadline**.
 
 **Working on exercises:** click *Work on this* on a sheet (or *Open in workspace* on an exercise). The sheet's PDF is on the left (switch to any of the course's PDFs, e.g. the textbook); on the right you answer each exercise as Notes (Markdown + LaTeX with live preview and a symbol bar), Photos (drop, paste ⌘V, or pick; iPhone HEIC works) or Python (runs in the browser via Pyodide, loaded from cdn.jsdelivr.net the first time; numpy/matplotlib/sympy load automatically; `input()` reads from *Program input*). Everything autosaves; starting work marks an exercise *in progress*, and marking it done keeps a snapshot of the answer.
@@ -32,6 +34,7 @@ backend/studybuddy/   FastAPI app (Python)
   main.py             app entry; serves the API under /api (and the built frontend)
   api.py              semester endpoints
   materials.py        upload → review → library endpoints (list, view, edit, delete)
+  inbox.py            the Inbox: new course PDFs/zips in Downloads (fingerprints vs. the library)
   guess.py            guesses course/week/type for an uploaded PDF (pure functions, unit-tested)
   pdf.py              reads PDFs (page count, first-page text) with PyMuPDF
   storage.py          where files live: data/staging → data/files/<semester>/<course>/<week>/

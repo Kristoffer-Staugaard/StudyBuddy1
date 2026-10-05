@@ -30,9 +30,13 @@ def _pdf_date(value: str | None) -> date | None:
         return None
 
 
-def read_pdf_info(path: Path, text_pages: int = 2, max_chars: int = 4000) -> PdfInfo:
+def read_pdf_info(source: Path | bytes, text_pages: int = 2, max_chars: int = 4000) -> PdfInfo:
+    """`source` is a file, or a PDF's bytes (e.g. read from inside a zip)."""
     try:
-        doc = pymupdf.open(path, filetype="pdf")
+        if isinstance(source, bytes):
+            doc = pymupdf.open(stream=source, filetype="pdf")
+        else:
+            doc = pymupdf.open(source, filetype="pdf")
     except Exception as e:
         raise PdfError("Couldn't read this file as a PDF.") from e
     with doc:

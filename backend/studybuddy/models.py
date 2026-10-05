@@ -201,6 +201,34 @@ class AnswerPhoto(Base):
     exercise: Mapped[Exercise] = relationship(back_populates="photos")
 
 
+class InboxFile(Base):
+    """A PDF or zip found in the inbox folder (Downloads), and the PDFs in it. A cache of the
+    folder: a row is re-read when its file changes and deleted when the file is gone."""
+
+    __tablename__ = "inbox_file"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(512), unique=True)  # filename in the inbox folder
+    size_bytes: Mapped[int]
+    mtime_ns: Mapped[int]  # with size_bytes: tells whether the file changed since it was read
+    sha256: Mapped[str] = mapped_column(String(64))
+    # One entry per readable PDF (a zip can hold many): {"sha256", "name", "folder", "facts"},
+    # where facts are what the guesser needs (see studybuddy.inbox).
+    pdfs: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(String(256))  # why it can't be added
+
+
+class InboxIgnored(Base):
+    """PDFs the user has seen and chose not to add: dismissed in the inbox, or unticked in the
+    upload review. They never count as new again."""
+
+    __tablename__ = "inbox_ignored"
+
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    filename: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
 # The full-text page index isn't a model (FTS5 virtual table, see studybuddy.pages). Migration
 # 0006 creates it in the real database; this creates it wherever tables are created from the
 # models directly (tests).

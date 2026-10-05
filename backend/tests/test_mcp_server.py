@@ -199,3 +199,20 @@ async def test_find_in_book(api):
 
         missing = await client.call_tool("find_in_book", {"course": "DS820", "section": "9.9", "exercise": 1})
         assert missing.is_error and "search_material" in texts(missing)
+
+
+@pytest.mark.anyio
+async def test_overview_mentions_course_downloads_in_the_inbox(api, tmp_path, monkeypatch):
+    downloads = tmp_path / "Downloads"
+    downloads.mkdir()
+    monkeypatch.setattr(settings, "inbox_dir", str(downloads))
+    for name, text in [("Sheet 6.pdf", "DS820 Exercise sheet 6, Diskrete Metoder"), ("Bank statement.pdf", "Account 1234")]:
+        doc = pymupdf.open()
+        doc.new_page().insert_text((72, 72), text)
+        (downloads / name).write_bytes(doc.tobytes())
+    api.get("/api/semesters/test-sem/inbox")  # the web app looks at the folder
+
+    async with Client(mcp_server.server) as client:
+        overview = texts(await client.call_tool("overview", {}))
+    assert "- Sheet 6.pdf: 1 new PDF (DS820)" in overview
+    assert "Bank statement" not in overview  # not course material: never sent to Claude

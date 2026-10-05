@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     # Where the web app runs, for links the MCP tutor puts in its answers.
     # `make dev` serves it on :5173; `make start` on :8000.
     app_url: str = "http://localhost:5173"
+    # The Inbox shows new course PDFs and zips from this folder ("" switches it off).
+    inbox_dir: str = str(Path.home() / "Downloads")
+    inbox_days: int = 30  # only files modified this recently
 
     @property
     def db_url(self) -> str:

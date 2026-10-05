@@ -1,5 +1,6 @@
 import { Link, NavLink, Outlet, ScrollRestoration, useMatch } from "react-router";
 
+import { InboxButton } from "../inbox/InboxButton";
 import { UploadProvider, useUpload } from "../upload/UploadProvider";
 import { SemesterSwitcher } from "./SemesterSwitcher";
 import { ToastProvider } from "./Toast";
@@ -39,28 +40,31 @@ function Header() {
     }`;
 
   return (
-    <header className="border-b border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/80">
+    <header className="relative z-20 border-b border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/80">
       {/* Phone: logo + semester on top, nav below. Wider: one row. */}
       <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
         <Link to="/" className="order-1 flex shrink-0 items-center gap-2 font-semibold tracking-tight">
           <span aria-hidden>📚</span> StudyBuddy
         </Link>
         {slug && (
-          <nav className="order-3 flex w-full items-center gap-1 sm:order-2 sm:w-auto">
+          <nav className="relative order-3 flex w-full items-center gap-1 sm:order-2 sm:w-auto">
             <NavLink to={`/s/${slug}`} end className={navClass}>
               Dashboard
             </NavLink>
             <NavLink to={`/s/${slug}/library`} className={navClass}>
               Library
             </NavLink>
-            {enabled && (
-              <button
-                onClick={pickFiles}
-                className="ml-auto rounded-md bg-zinc-900 px-2.5 py-1 text-sm font-medium text-white sm:ml-2 dark:bg-white dark:text-zinc-900"
-              >
-                Upload
-              </button>
-            )}
+            <div className="ml-auto flex items-center gap-1 sm:ml-2">
+              <InboxButton slug={slug} />
+              {enabled && (
+                <button
+                  onClick={pickFiles}
+                  className="rounded-md bg-zinc-900 px-2.5 py-1 text-sm font-medium text-white dark:bg-white dark:text-zinc-900"
+                >
+                  Upload
+                </button>
+              )}
+            </div>
           </nav>
         )}
         <div className="order-2 ml-auto min-w-0 sm:order-3">

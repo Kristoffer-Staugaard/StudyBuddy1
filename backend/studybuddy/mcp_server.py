@@ -23,7 +23,7 @@ from mcp_types import ToolAnnotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from studybuddy import books, pages, sheets, storage
+from studybuddy import books, inbox, pages, sheets, storage
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 from studybuddy.models import Course, Exercise, Material, Semester, Sheet
@@ -205,6 +205,15 @@ def overview() -> str:
                 sheet = db.get(Sheet, d.sheet_id)
                 policy = {"no_ai": "NO AI", "hints_only": "hints only", "full": "full help"}[sheet.ai_policy]
                 lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy})")
+        # As of the web app's last look at Downloads. Downloads with no recognised course are left
+        # out: they may well be private files that aren't course material.
+        waiting = [i for i in inbox.items(db, sem, today) if i.course_ids]
+        if waiting:
+            lines += ["", "New downloads in the Inbox, not added yet (the user adds them in the app via Inbox):"]
+            for i in waiting[:6]:
+                codes = ", ".join(c.code for c in sem.courses if c.id in i.course_ids)
+                n = len(i.new)
+                lines.append(f"- {i.name}: {n} new PDF{'' if n == 1 else 's'} ({codes})")
         lines += ["", f"App: {_link('/s/' + sem.slug)}"]
         return "\n".join(lines)
 

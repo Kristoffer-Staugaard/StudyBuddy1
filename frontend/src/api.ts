@@ -218,6 +218,36 @@ export interface SearchHit {
   snippet: string; // matched words wrapped in **…**
 }
 
+export interface InboxPdf {
+  sha256: string;
+  name: string;
+  course_id: number | null; // guessed
+}
+
+export interface InboxItem {
+  id: number;
+  name: string;
+  kind: "pdf" | "zip";
+  sha256: string;
+  size_bytes: number;
+  modified_at: string;
+  course_ids: number[]; // guessed courses of the new PDFs, most common first; [] = none found
+  new: InboxPdf[]; // not in the library and not skipped before
+  known: number; // already in the library or skipped
+  error: string | null; // why it can't be added
+}
+
+export interface Inbox {
+  folder: string | null; // null: the inbox is switched off
+  error: string | null; // the folder can't be read
+  items: InboxItem[];
+}
+
+export interface InboxSkip {
+  sha256: string;
+  filename: string;
+}
+
 export interface Progress {
   today: string;
   current_week_start: string;
@@ -252,7 +282,7 @@ function errorMessage(detail: unknown, fallback: string): string {
   return fallback;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function send(path: string, init?: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(apiUrl(path), init);
@@ -263,6 +293,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await res.json().catch(() => null);
     throw new ApiError(res.status, errorMessage(body?.detail, res.statusText));
   }
+  return res;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await send(path, init);
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
@@ -315,6 +350,14 @@ export const api = {
     return request<Photo>(`/exercises/${exerciseId}/photos`, { method: "POST", body: form });
   },
   deletePhoto: (id: number) => request<void>(`/photos/${id}`, { method: "DELETE" }),
+
+  inbox: (slug: string) => request<Inbox>(`/semesters/${slug}/inbox`),
+  /** The downloaded file itself, ready for the normal upload flow. */
+  inboxFile: async (item: InboxItem) => {
+    const blob = await (await send(`/inbox/${item.id}/file`)).blob();
+    return new File([blob], item.name, { type: item.kind === "zip" ? "application/zip" : "application/pdf" });
+  },
+  ignoreInInbox: (pdfs: InboxSkip[]) => request<void>("/inbox/ignore", json("POST", { pdfs })),
 };
 
 export const materialFileUrl = (id: number) => `/api/materials/${id}/file`;

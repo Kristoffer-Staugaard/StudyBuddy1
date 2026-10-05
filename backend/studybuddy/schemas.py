@@ -290,3 +290,40 @@ class SearchHit(BaseModel):
     week_start: date
     page: int
     snippet: str  # matched words wrapped in **…**
+
+
+# --- Inbox -------------------------------------------------------------------------------
+
+
+class InboxPdfOut(BaseModel):
+    sha256: str
+    name: str
+    course_id: int | None  # guessed
+
+
+class InboxItemOut(BaseModel):
+    id: int
+    name: str
+    kind: Literal["pdf", "zip"]
+    sha256: str
+    size_bytes: int
+    modified_at: datetime
+    course_ids: list[int]  # guessed courses of the new PDFs, most common first; [] = none found
+    new: list[InboxPdfOut]  # PDFs not in the library and not skipped before
+    known: int  # PDFs in it that are already in the library or were skipped
+    error: str | None  # why it can't be added (unreadable, too large)
+
+
+class InboxOut(BaseModel):
+    folder: str | None  # None: the inbox is switched off
+    error: str | None  # the folder can't be read
+    items: list[InboxItemOut]
+
+
+class InboxSkip(BaseModel):
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    filename: str = Field(max_length=256)
+
+
+class InboxIgnoreIn(BaseModel):
+    pdfs: list[InboxSkip] = Field(max_length=2000)

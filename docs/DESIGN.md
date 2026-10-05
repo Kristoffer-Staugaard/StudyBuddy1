@@ -57,6 +57,16 @@ The Claude API is billed separately from Claude Pro, so the tutor runs in **Clau
 - Hand-in guard: graded items carry their rule in every tool result; `no_ai` items' PDFs are withheld entirely. Softer than an app-enforced guard (it's instructions to Claude), but the data for `no_ai` items never reaches it.
 - The in-app API tutor (original step 6) stays an optional upgrade.
 
+### Downloads Inbox and itslearning deadlines (approved 2026-10-05)
+There is no itslearning API for students, so the user still clicks Download; StudyBuddy picks it up from there.
+- **Inbox:** PDFs and zips at the top level of `~/Downloads` (`STUDYBUDDY_INBOX_DIR`), modified in the last 30 days, that contain PDFs not yet in the library. No background process: the web app asks `GET /api/semesters/{slug}/inbox` on tab focus and once a minute, and the backend lists the folder and only reads files that are new or changed. Results are saved in the `inbox_file` table (survives restarts, and the MCP server reads it without touching Downloads).
+  - "New" = a PDF whose SHA-256 is neither in the library nor in `inbox_ignored`. A zip is fingerprinted per PDF inside, so re-downloading a whole itslearning folder only shows the PDFs that weren't there last time.
+  - Dismissing an item, or unticking a PDF in the review table and adding the rest, puts those fingerprints in `inbox_ignored`.
+  - Add hands the file to the existing upload flow (the browser fetches it from the backend), so zips, guessing and review work as for a drag and drop. Originals stay in Downloads.
+  - Items whose PDFs match no course go under "Other downloads", collapsed.
+  - The tutor's overview lists waiting items.
+- **itslearning calendar → deadlines:** the private subscription link goes in `.env` (`STUDYBUDDY_ITSLEARNING_CALENDAR`), never in chat or git. It isn't documented whether the feed holds task deadlines, so the rules are written after looking at the real feed. Events are synced by their UID: new ones become graded sheets (`source = "itslearning"`), changed ones are updated (status, AI policy and exercises untouched), removed ones are flagged rather than deleted. A deadline added by hand on the same course and day is linked instead of duplicated. Default AI policy: tests/quizzes/exams → no AI, hand-ins → hints only.
+
 ### Catch-up planner (phase 2, deterministic — no AI)
 Input: hours available this week. Split by ECTS share. Priority: current week first → deadlines → backlog oldest-first (cumulative courses) → suggest skips.
 
@@ -175,7 +185,7 @@ msg 1        exercise, progress snapshot (frozen at thread start), top-k slides 
 6. **Tutor** — threads, actions, streaming, slide citations, hand-in guard, cost meter + cap.
 
 ### Later
-- **Next (itslearning):** watch the Downloads folder and show new PDFs/zips in an Inbox to confirm; import itslearning's calendar (iCal) feed as deadlines. (No official itslearning API for students; unofficial login scripts are fragile with SDU SSO/MitID.)
+- **Next (itslearning):** Downloads Inbox, then itslearning calendar → deadlines; see §1 "Downloads Inbox and itslearning deadlines".
 - **Phase 2:** catch-up planner · WebR (DS803) · course notes · Opus deep check · burndown charts · **semester setup UI (before Feb 2027)**.
 - **Phase 3 (exam prep):** MCQ practice from lectures + past exams · spaced repetition of misses and "used solution" exercises · exam countdown.
 - **Phase 4:** MCP server for Claude Desktop · iPad/phone access on LAN · local multilingual embeddings if keyword search misses · prerequisite links between courses across semesters · automatic backups.

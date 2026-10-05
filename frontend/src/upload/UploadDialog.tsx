@@ -17,6 +17,12 @@ interface Props {
   onAddMore: () => void;
 }
 
+/** A file the user looked at and chose not to add. Once the others are added, it's remembered so
+ * the Inbox doesn't suggest it again. (Duplicates are in the library already; a `note` marks the
+ * second copy of a file dropped twice.) */
+export const isSkipped = (r: UploadRow) =>
+  r.status === "ready" && !r.include && !r.note && r.analysis !== undefined && r.analysis.duplicates.length === 0;
+
 export function UploadDialog(props: Props) {
   const { sem, rows, notices, unpacking, onChange, onChangeAll, onSubmit, onClose, onAddMore } = props;
   const uploading = rows.filter((r) => r.status === "uploading").length;
@@ -40,6 +46,7 @@ export function UploadDialog(props: Props) {
     : incomplete
       ? `Choose a course and week for ${incomplete} file${incomplete === 1 ? "" : "s"}`
       : `${included.length} of ${rows.length} selected`;
+  const skipping = rows.filter(isSkipped).length;
 
   return (
     <div
@@ -103,7 +110,10 @@ export function UploadDialog(props: Props) {
         </ul>
 
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
-          <p className="text-sm text-zinc-500">{status}</p>
+          <p className="text-sm text-zinc-500">
+            {status}
+            {skipping > 0 && !uploading && !unpacking && ` · unticked file${skipping === 1 ? "" : "s"} won't show up in the Inbox again`}
+          </p>
           <div className="flex gap-2">
             <button
               onClick={onClose}
