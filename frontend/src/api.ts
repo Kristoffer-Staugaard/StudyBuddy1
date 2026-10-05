@@ -208,6 +208,16 @@ export interface Revision {
   created_at: string;
 }
 
+export interface SearchHit {
+  material_id: number;
+  course_id: number;
+  title: string;
+  kind: MaterialKind;
+  week_start: string;
+  page: number;
+  snippet: string; // matched words wrapped in **…**
+}
+
 export interface Progress {
   today: string;
   current_week_start: string;
@@ -280,6 +290,8 @@ export const api = {
   deleteMaterial: (id: number) => request<void>(`/materials/${id}`, { method: "DELETE" }),
 
   progress: (slug: string) => request<Progress>(`/semesters/${slug}/progress`),
+  search: (slug: string, q: string, course?: string) =>
+    request<SearchHit[]>(`/semesters/${slug}/search?${new URLSearchParams({ q, ...(course ? { course } : {}) })}`),
   sheets: (courseId: number) => request<Sheet[]>(`/courses/${courseId}/sheets`),
   createSheet: (body: SheetCreate) => request<Sheet>("/sheets", json("POST", body)),
   updateSheet: (id: number, patch: SheetUpdate) => request<Sheet>(`/sheets/${id}`, json("PATCH", patch)),

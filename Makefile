@@ -4,7 +4,7 @@ PY      := backend/.venv/bin/python
 ALEMBIC := backend/.venv/bin/alembic -c backend/alembic.ini
 FILE    ?= semesters/2026-autumn.toml
 
-.PHONY: help setup dev test migrate migration import-semester build start
+.PHONY: help setup dev test migrate migration import-semester build start mcp-install
 
 help:
 	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  make %-16s %s\n", $$1, $$2}' Makefile
@@ -37,3 +37,6 @@ build: ## Build the frontend so the backend can serve it
 
 start: build migrate ## Run the built app as one process on http://localhost:8000
 	backend/.venv/bin/uvicorn studybuddy.main:app --port 8000
+
+mcp-install: ## Add StudyBuddy as a tutor to Claude Desktop (backs up your config first)
+	$(PY) scripts/install_mcp.py $(ARGS)

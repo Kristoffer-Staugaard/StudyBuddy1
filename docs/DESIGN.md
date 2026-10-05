@@ -49,6 +49,14 @@ Clues, most specific first: filename → PDF text → folders inside a zip (deep
 - Python runs in a Web Worker with Pyodide 314.0.7 from jsDelivr (needs internet the first time, then browser-cached). Fresh globals per run (`__name__ == "__main__"`), stdin from a text box, matplotlib figures returned as PNGs, Stop = terminate the worker.
 - Not yet: R (phase 2), multi-file programs, restoring old versions in the UI.
 
+### As built (steps 5–6, changed plan: MCP instead of the Claude API)
+The Claude API is billed separately from Claude Pro, so the tutor runs in **Claude Desktop** via an MCP server instead (`studybuddy.mcp_server`, stdio, installed with `make mcp-install`). No API key, no per-token cost; Pro's usage limits apply.
+- Step 5 became local full-text search: every PDF page's text in an FTS5 table (`page_text`), indexed on upload and at startup; pages with < 40 characters (handwriting, scans) are sent to Claude as images instead.
+- Tools: overview, list_sheets, get_sheet, list_material, search_material, read_pages (text, images for handwriting), find_in_book (textbook exercise/section by number: Rosen and Nicholson via the PDF's table of contents, OpenIntro by chapter numbering), get_my_work (notes, code + output, photos), update_exercise, add_exercises.
+- Textbooks: DS820 Rosen 8th ed. (the course uses the 9th; sheets give 8th-ed. numbers as "(v8:N)", carried into those exercise labels; all other numbers verified identical), DS827 Nicholson, DS803 OpenIntro 4th ed. (PDF page = printed page), DS830 Practical Programming (Python 3.6). Prompts: study session, help with an exercise, check my work. Tutoring rules live in the server instructions.
+- Hand-in guard: graded items carry their rule in every tool result; `no_ai` items' PDFs are withheld entirely. Softer than an app-enforced guard (it's instructions to Claude), but the data for `no_ai` items never reaches it.
+- The in-app API tutor (original step 6) stays an optional upgrade.
+
 ### Catch-up planner (phase 2, deterministic — no AI)
 Input: hours available this week. Split by ECTS share. Priority: current week first → deadlines → backlog oldest-first (cumulative courses) → suggest skips.
 
@@ -167,6 +175,7 @@ msg 1        exercise, progress snapshot (frozen at thread start), top-k slides 
 6. **Tutor** — threads, actions, streaming, slide citations, hand-in guard, cost meter + cap.
 
 ### Later
+- **Next (itslearning):** watch the Downloads folder and show new PDFs/zips in an Inbox to confirm; import itslearning's calendar (iCal) feed as deadlines. (No official itslearning API for students; unofficial login scripts are fragile with SDU SSO/MitID.)
 - **Phase 2:** catch-up planner · WebR (DS803) · course notes · Opus deep check · burndown charts · **semester setup UI (before Feb 2027)**.
 - **Phase 3 (exam prep):** MCQ practice from lectures + past exams · spaced repetition of misses and "used solution" exercises · exam countdown.
 - **Phase 4:** MCP server for Claude Desktop · iPad/phone access on LAN · local multilingual embeddings if keyword search misses · prerequisite links between courses across semesters · automatic backups.

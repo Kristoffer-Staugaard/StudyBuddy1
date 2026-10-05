@@ -5,6 +5,7 @@ description = "Local study tracker and AI tutor — backend"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
+    "mcp>=2.3",
     "uvicorn[standard]>=0.30",
     "sqlalchemy>=2.0.36",
     "alembic>=1.14",

@@ -18,7 +18,7 @@ color = "#6366f1"
 editors = ["math"]
 exam_format = "Multiple choice"
 # Other names in PDFs that identify the course (used to guess the course of uploads)
-aliases = ["Discrete Methods", "Diskrete Metoder", "DM549", "Discrete Mathematics", "Teresa Anna Steiner"]
+aliases = ["Discrete Methods", "Diskrete Metoder", "DM549", "Discrete Mathematics", "Rosen", "Teresa Anna Steiner"]
 
 [[courses]]
 code = "DS827"
@@ -38,7 +38,7 @@ language = "en"
 color = "#f59e0b"
 editors = ["python"]
 exam_format = "Group project + oral exam"
-aliases = ["Introduction to Programming", "DM857", "Programmering"]
+aliases = ["Introduction to Programming", "DM857", "Programmering", "Practical Programming", "Gries"]
 
 [[courses]]
 code = "DS803"

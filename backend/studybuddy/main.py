@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from studybuddy import answers, api, materials, sheets, storage
+from studybuddy import answers, api, materials, pages, sheets, storage
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 
@@ -16,6 +16,7 @@ async def lifespan(_app: FastAPI):
     storage.clean_staging()  # drop uploads that were never confirmed
     with SessionLocal() as db:
         answers.collect_orphan_photos(db)  # photos of exercises that were deleted
+        pages.ensure_index(db)  # make PDFs searchable that aren't yet (first run: all of them)
     yield
 
 

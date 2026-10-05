@@ -15,6 +15,9 @@ class Settings(BaseSettings):
 
     data_dir: Path = REPO_ROOT / "data"
     frontend_dist: Path = REPO_ROOT / "frontend" / "dist"
+    # Where the web app runs, for links the MCP tutor puts in its answers.
+    # `make dev` serves it on :5173; `make start` on :8000.
+    app_url: str = "http://localhost:5173"
 
     @property
     def db_url(self) -> str:

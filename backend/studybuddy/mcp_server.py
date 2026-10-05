@@ -1,0 +1,483 @@
+"""StudyBuddy as an MCP server, so Claude Desktop can be the tutor (using your Claude plan,
+no API key).
+
+Claude Desktop starts this as a subprocess and talks to it over stdin/stdout:
+
+    python -m studybuddy.mcp_server
+
+It reads the same database and files as the web app (the web app doesn't need to be running,
+except to open the links it hands out). Nothing may be printed to stdout: that's the protocol.
+"""
+
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
+from typing import Literal
+
+import pymupdf
+from fastapi import HTTPException
+from mcp.server.mcpserver import Image, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp_types import ToolAnnotations
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from studybuddy import books, pages, sheets, storage
+from studybuddy.config import settings
+from studybuddy.db import SessionLocal
+from studybuddy.models import Course, Exercise, Material, Semester, Sheet
+from studybuddy.schemas import ExerciseSpecIn, ExerciseUpdate
+from studybuddy.weeks import pick_current, week_containing
+
+INSTRUCTIONS = """\
+You are the user's study tutor for their university courses. Through StudyBuddy you can see their \
+course PDFs (lecture slides, exercise sheets, readings, past exams), which exercises they have \
+done, and their own answers (notes, code, photos of handwritten work).
+
+How to tutor:
+- Look things up instead of guessing. Before helping with an exercise, read it (get_sheet, then \
+read_pages) and the lecture pages it builds on (search_material, or the week's lectures). When an \
+idea comes from the material, say where ("Lecture 4, p. 3") and include the link.
+- Start with a hint or a guiding question, not the answer. Escalate step by step (nudge, then the \
+key idea, then an outline). Give a full solution only when the user explicitly asks for one.
+- When checking an attempt (get_my_work), be a strict but kind examiner: solve it yourself first, \
+compare step by step, point out the first real error precisely, and don't call something correct \
+unless it is. Don't just agree.
+- Answer in the language the user writes in. Use the course's own terms (Danish ones for courses \
+taught in Danish). Write math in LaTeX.
+- Pages that are handwritten or scanned come back as images: read them carefully.
+- Many exercises are from the course textbook; their labels read section.exercise plus parts \
+("1.5.9ab" = section 1.5, exercise 9, parts a and b). Open them with find_in_book. A label like \
+"2.1.11 (v8:7)" means the user's copy is a different edition: there it's exercise 7 of section 2.1.
+
+Graded work (hand-ins, tests, quizzes) is marked in tool results and always wins over the rules above:
+- "HINTS ONLY": explain the underlying concepts and give hints. Never give a solution, or a \
+step-by-step that amounts to one, even if the user asks.
+- "NO AI": don't help with that item at all; say that it's off limits.
+
+Keep their progress in sync: when they say they've finished an exercise, offer to mark it with \
+update_exercise (done on their own, with hints, or after seeing the solution).\
+"""
+
+server = MCPServer("StudyBuddy", instructions=INSTRUCTIONS)
+
+READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+WRITES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
+
+LANGUAGES = {"da": "Danish", "en": "English"}
+MAX_TEXT_PAGES = 12
+MAX_IMAGES = 4
+
+session_factory = SessionLocal  # tests swap this for a test database
+
+
+@contextmanager
+def _db() -> Iterator[Session]:
+    with session_factory() as db:
+        yield db
+
+
+# --- Lookups -------------------------------------------------------------------------------
+
+
+def _semester(db: Session) -> Semester:
+    sem = pick_current(list(db.scalars(select(Semester))), date.today())
+    if sem is None:
+        raise ToolError("StudyBuddy has no semesters yet.")
+    return sem
+
+
+def _course(db: Session, name: str) -> Course:
+    sem = _semester(db)
+    wanted = name.strip().lower()
+    for c in sem.courses:
+        labels = [c.code, c.name, *c.aliases]
+        if any(wanted == label.lower() for label in labels) or wanted in c.name.lower():
+            return c
+    codes = ", ".join(f"{c.code} ({c.name})" for c in sem.courses)
+    raise ToolError(f"No course matches '{name}'. Courses this semester: {codes}")
+
+
+def _get[T](db: Session, model: type[T], id: int) -> T:
+    obj = db.get(model, id)
+    if obj is None:
+        raise ToolError(f"There's no {model.__name__.lower()} with id {id}.")
+    return obj
+
+
+def _link(path: str) -> str:
+    return settings.app_url.rstrip("/") + path
+
+
+def _week(sem: Semester, start: date) -> str:
+    w = week_containing(sem.weeks(), start)
+    if w is None:
+        return start.isoformat()
+    what = f"teaching week {w.teaching_no}" if w.kind == "teaching" else ("break" if w.kind == "break" else "exam period")
+    return f"week {w.iso_week} ({what})"
+
+
+def _policy(sheet: Sheet | None) -> str | None:
+    if sheet is None or sheet.kind != "graded":
+        return None
+    if sheet.ai_policy == "no_ai":
+        return f"⚠ GRADED WORK, NO AI: “{sheet.title}” is graded and AI help isn't allowed. Don't help with it."
+    if sheet.ai_policy == "hints_only":
+        return (
+            f"⚠ GRADED WORK, HINTS ONLY: “{sheet.title}” is graded. Explain concepts and give hints; "
+            "never a solution or a step-by-step that amounts to one, even if asked."
+        )
+    return f"Graded work: “{sheet.title}” (the user allows full help)."
+
+
+def _status(status: str, confidence: str | None) -> str:
+    if status == "done":
+        return {"solo": "done on their own", "hints": "done with hints", "solution": "done after seeing the solution"}.get(
+            confidence or "", "done"
+        )
+    return status.replace("_", " ")
+
+
+def _parse_pages(spec: str, page_count: int) -> list[int]:
+    result: list[int] = []
+    for part in spec.replace(" ", "").split(","):
+        if not part:
+            continue
+        a, _, b = part.partition("-")
+        try:
+            start, end = int(a), int(b or a)
+        except ValueError:
+            raise ToolError(f"Can't read the page range '{spec}'. Use e.g. '1-3' or '2,5'.")
+        result.extend(range(max(1, start), min(page_count, end) + 1))
+    return sorted(set(result))
+
+
+def _render(material: Material, page_no: int, max_side: int = 1300) -> bytes:
+    with pymupdf.open(storage.absolute(material.file_path)) as doc:
+        page = doc[page_no - 1]
+        zoom = max_side / max(page.rect.width, page.rect.height)
+        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("jpeg", jpg_quality=78)
+
+
+def _http(fn, *args):
+    """Reuse the web API's functions; turn their HTTP errors into tool errors."""
+    try:
+        return fn(*args)
+    except HTTPException as e:
+        raise ToolError(str(e.detail))
+
+
+# --- Tools ---------------------------------------------------------------------------------
+
+
+@server.tool(annotations=READ_ONLY)
+def overview() -> str:
+    """Start here: this week, how far behind the user is per course, and upcoming deadlines."""
+    with _db() as db:
+        sem = _semester(db)
+        today = date.today()
+        p = sheets.semester_progress(sem.slug, today, db)
+        week = week_containing(sem.weeks(), today)
+        lines = [f"StudyBuddy · {sem.name} · {today:%A %-d %B %Y}"]
+        if week:
+            lines.append(f"Now: {_week(sem, week.start)}")
+        if p.overall_weeks_behind is not None:
+            lines.append(f"Overall: ≈{p.overall_weeks_behind} weeks behind (ECTS-weighted)")
+        lines.append("")
+        for cp in p.courses:
+            c = next(c for c in sem.courses if c.id == cp.course_id)
+            if cp.state == "no_sheets":
+                state = "no exercise sheets yet"
+            elif cp.state == "behind":
+                n = cp.sheets_behind
+                state = f"≈{cp.weeks_behind} weeks behind, {n} sheet{'' if n == 1 else 's'} to catch up"
+            else:
+                state = cp.state.replace("_", " ")
+            this_week = f", this week's sheets {round(100 * cp.current_done / cp.current_total)}% done" if cp.current_total else ""
+            language = " / ".join(LANGUAGES.get(code, code) for code in c.language.split("/"))
+            lines.append(f"- {c.code} {c.name} ({c.ects:g} ECTS, taught in {language}): {state}{this_week}")
+        open_deadlines = [d for d in p.deadlines if d.status != "done" and d.due_at.date() >= today]
+        if open_deadlines:
+            lines += ["", "Upcoming deadlines:"]
+            for d in open_deadlines[:8]:
+                c = next(c for c in sem.courses if c.id == d.course_id)
+                sheet = db.get(Sheet, d.sheet_id)
+                policy = {"no_ai": "NO AI", "hints_only": "hints only", "full": "full help"}[sheet.ai_policy]
+                lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy})")
+        lines += ["", f"App: {_link('/s/' + sem.slug)}"]
+        return "\n".join(lines)
+
+
+@server.tool(annotations=READ_ONLY)
+def list_sheets(course: str, which: Literal["open", "all"] = "open") -> str:
+    """Exercise sheets and graded items of a course (code like "DS820" or the course name),
+    with ids and how much is done. "open" leaves out finished ones."""
+    with _db() as db:
+        c = _course(db, course)
+        rows = db.scalars(select(Sheet).where(Sheet.course_id == c.id).order_by(Sheet.week_start, Sheet.id)).all()
+        lines = [f"{c.code} {c.name}: sheets"]
+        for s in rows:
+            counted = [e for e in s.exercises if not e.optional and e.status != "skipped"]
+            done = sum(e.status == "done" for e in counted)
+            finished = s.status == "done" if (s.kind == "graded" or not s.exercises) else done >= len(counted)
+            if which == "open" and finished:
+                continue
+            progress = f"{done}/{len(counted)} exercises done" if s.exercises else ("done" if s.status == "done" else "not split into exercises")
+            graded = f", GRADED due {s.due_at:%-d %b %H:%M}" if s.kind == "graded" and s.due_at else ""
+            lines.append(f"- sheet {s.id}: “{s.title}”, {_week(c.semester, s.week_start)}, {progress}{graded}")
+        if len(lines) == 1:
+            lines.append("(nothing open)" if which == "open" else "(no sheets)")
+        return "\n".join(lines)
+
+
+@server.tool(annotations=READ_ONLY)
+def get_sheet(sheet_id: int) -> str:
+    """One sheet: its exercises (with ids and status), its PDF, and the same week's lectures and
+    readings. Read the exercise text itself with read_pages on the sheet's PDF."""
+    with _db() as db:
+        s = _get(db, Sheet, sheet_id)
+        c = s.course
+        lines = [f"Sheet {s.id}: “{s.title}” · {c.code} {c.name} · {_week(c.semester, s.week_start)}"]
+        if policy := _policy(s):
+            lines.append(policy)
+        if s.material:
+            lines.append(f"PDF: material {s.material.id}, {s.material.page_count} pages · {_link(f'/s/{c.semester.slug}/m/{s.material.id}')}")
+        else:
+            lines.append("No PDF for this sheet.")
+        if s.exercises:
+            lines.append("Exercises (labels like 1.1.13aceg = textbook section 1.1, exercise 13, parts a, c, e, g):")
+            for e in s.exercises:
+                extra = " (optional)" if e.optional else ""
+                lines.append(f"- {e.label} (exercise {e.id}): {_status(e.status, e.confidence)}{extra}")
+        else:
+            lines.append(f"Not split into exercises (status: {_status(s.status, s.confidence)}).")
+        nearby = [
+            m for m in c.materials
+            if m.week_start == s.week_start and m.kind in ("lecture", "reading", "solution") and m.id != s.material_id
+        ]
+        if nearby:
+            lines.append("Same week's material:")
+            lines += [f"- material {m.id}: {m.kind} “{m.title}” ({m.page_count} pages)" for m in nearby]
+        lines.append(f"Workspace: {_link(f'/s/{c.semester.slug}/w/{s.id}')}")
+        return "\n".join(lines)
+
+
+@server.tool(annotations=READ_ONLY)
+def list_material(
+    course: str, kind: Literal["lecture", "sheet", "solution", "assignment", "past_exam", "reading", "other"] | None = None
+) -> str:
+    """All PDFs of a course with ids, newest week first. kind: lecture, sheet, solution,
+    assignment, past_exam, reading or other."""
+    with _db() as db:
+        c = _course(db, course)
+        rows = sorted(c.materials, key=lambda m: (m.week_start, m.id), reverse=True)
+        rows = [m for m in rows if kind is None or m.kind == kind]
+        lines = [f"{c.code} {c.name}: {len(rows)} PDFs"]
+        lines += [f"- material {m.id}: {m.kind} “{m.title}”, {_week(c.semester, m.week_start)}, {m.page_count} pages" for m in rows]
+        return "\n".join(lines)
+
+
+@server.tool(annotations=READ_ONLY)
+def search_material(query: str, course: str | None = None) -> str:
+    """Find pages in the course PDFs that mention the query (all words; falls back to any).
+    Handwritten pages have no text and can't be found this way: look at the week's lectures."""
+    with _db() as db:
+        sem = _semester(db)
+        courses = [_course(db, course)] if course else sem.courses
+        materials = {m.id: m for c in courses for m in c.materials}
+        pages.ensure_index(db)
+        hits = pages.search(db, query, list(materials), limit=60)
+        if not hits:
+            return f"No pages mention “{query}”."
+        # Group by PDF (slide decks repeat content across slides), best match first.
+        grouped: dict[int, list[pages.Hit]] = {}
+        for h in hits:
+            grouped.setdefault(h.material_id, []).append(h)
+        lines = [f"PDFs mentioning “{query}” (best match first):"]
+        for material_id, group in list(grouped.items())[:10]:
+            m = materials[material_id]
+            best = group[0]
+            more = ", ".join(str(h.page_no) for h in group[1:8])
+            lines.append(
+                f"- material {m.id}: {m.course.code} {m.kind} “{m.title}”, {_week(sem, m.week_start)}\n"
+                f"  p. {best.page_no}: {best.snippet} · {_link(f'/s/{sem.slug}/m/{m.id}#page={best.page_no}')}"
+                + (f"\n  also p. {more}" if more else "")
+            )
+        return "\n".join(lines)
+
+
+@server.tool(annotations=READ_ONLY)
+def find_in_book(course: str, section: str, exercise: int | None = None) -> str:
+    """Look up an exercise or section in the course's textbook PDF.
+    - Books with numbered sections (Rosen, Nicholson): section "1.5", exercise 9. If a label says
+      "(v8:N)", pass N: that's the number in the user's (8th) edition. Without an exercise you get
+      the section's pages.
+    - Books that number exercises by chapter (OpenIntro: "3.22 Exit poll"): section "3.22", or
+      section "3" with exercise 22.
+    The result includes the exercise's title where the book has one: check it matches the sheet."""
+    with _db() as db:
+        c = _course(db, course)
+        section = section.strip()
+        readings = sorted((m for m in c.materials if m.kind == "reading"), key=lambda m: m.page_count, reverse=True)
+        for m in readings:
+            link = lambda page, m=m: _link(f"/s/{c.semester.slug}/m/{m.id}#page={page}")  # noqa: E731
+            with pymupdf.open(storage.absolute(m.file_path)) as doc:
+                edition = (doc.metadata or {}).get("title") or m.title
+                header = f"{m.title} (material {m.id}; PDF title: {edition})"
+                if books.has_sections(doc) and (sec := books.find_section(doc, section)):
+                    lines = [header, f"Section {sec.number} {sec.title}: pages {sec.first_page}-{sec.last_page} · {link(sec.first_page)}"]
+                    if (start := books.exercises_start(doc, sec)) is not None:
+                        lines.append(f"Exercises for {sec.number} start on page {start} · {link(start)}")
+                    if exercise is not None:
+                        ex = books.find_exercise(doc, sec.number, exercise)
+                        lines += _exercise_lines(ex, link) if ex else [
+                            f"Couldn't find exercise {exercise} of section {sec.number}; read the exercise pages above."
+                        ]
+                    return "\n".join(lines)
+                label = f"{section}.{exercise}" if exercise is not None else section
+                if re.fullmatch(r"\d+\.\d+", label) and (ex := books.find_numbered_exercise(doc, label)):
+                    return "\n".join([header, *_exercise_lines(ex, link)])
+        raise ToolError(
+            f"Couldn't find {section}{'' if exercise is None else f' exercise {exercise}'} in a {c.code} textbook. "
+            "Try search_material with the exercise's title, or list_material(course, 'reading')."
+        )
+
+
+def _exercise_lines(ex: books.BookExercise, link) -> list[str]:
+    star = " (marked difficult in the book)" if ex.starred else ""
+    title = f" “{ex.title}”" if ex.title else ""
+    return [
+        f"Exercise {ex.label}{title}{star}, page {'-'.join(map(str, ex.pages))} · {link(ex.pages[0])}:",
+        ex.text,
+        "(Formulas can be garbled in extracted text; use read_pages with as_images=True to see the page.)",
+    ]
+
+
+@server.tool(annotations=READ_ONLY)
+def read_pages(material_id: int, pages_spec: str = "1-3", as_images: bool = False) -> list[str | Image]:
+    """Read pages of a PDF, e.g. pages_spec "1-3" or "2,5". Returns the text; pages without
+    text (handwriting, scans) come back as images. Set as_images for formulas, diagrams or
+    tables whose text extraction looks garbled. At most 12 pages (4 as images) per call."""
+    with _db() as db:
+        m = _get(db, Material, material_id)
+        if m.sheet is not None and m.sheet.ai_policy == "no_ai" and m.sheet.kind == "graded":
+            return [_policy(m.sheet) or ""]
+        wanted = _parse_pages(pages_spec, m.page_count)[:MAX_TEXT_PAGES]
+        if not wanted:
+            raise ToolError(f"“{m.title}” has pages 1-{m.page_count}.")
+        texts = pages.page_texts(db, m.id, wanted)
+        if len(texts) < len(wanted):  # not indexed yet
+            pages.index_material(db, m)
+            db.commit()
+            texts = pages.page_texts(db, m.id, wanted)
+
+        header = f"Material {m.id}: {m.course.code} {m.kind} “{m.title}”, {_week(m.course.semester, m.week_start)}, {m.page_count} pages"
+        out: list[str | Image] = [header]
+        if policy := _policy(m.sheet):
+            out.append(policy)
+        images = 0
+        for n in wanted:
+            link = _link(f"/s/{m.course.semester.slug}/m/{m.id}#page={n}")
+            page_text = texts.get(n, "")
+            if as_images or pages.needs_image(page_text):
+                if images < MAX_IMAGES:
+                    out.append(f"--- Page {n} (image) · {link}")
+                    out.append(Image(data=_render(m, n), format="jpeg"))
+                    images += 1
+                else:
+                    out.append(f"--- Page {n}: more images than fit in one call; ask for it separately.")
+            else:
+                out.append(f"--- Page {n} · {link}\n{page_text}")
+        return out
+
+
+@server.tool(annotations=READ_ONLY)
+def get_my_work(exercise_id: int) -> list[str | Image]:
+    """The user's own answer to an exercise: notes (Markdown/LaTeX), code with its last output,
+    and photos of handwritten work. Use it to check their attempt."""
+    with _db() as db:
+        e = _get(db, Exercise, exercise_id)
+        s = e.sheet
+        out: list[str | Image] = [
+            f"Exercise {e.label} (id {e.id}) on “{s.title}”, {s.course.code}: {_status(e.status, e.confidence)}"
+        ]
+        if policy := _policy(s):
+            out.append(policy)
+        a = e.answer
+        if a and a.notes_md.strip():
+            out.append(f"Notes:\n{a.notes_md}")
+        if a and a.code.strip():
+            out.append(f"Code ({a.code_language}):\n```{a.code_language}\n{a.code}\n```")
+            if a.code_output.strip():
+                out.append(f"Output of the last run:\n```\n{a.code_output}\n```")
+        for i, photo in enumerate(e.photos[:MAX_IMAGES], 1):
+            out.append(f"Photo {i} of their handwritten work:")
+            out.append(Image(data=storage.absolute(photo.file_path).read_bytes(), format="jpeg"))
+        if len(e.photos) > MAX_IMAGES:
+            out.append(f"(+{len(e.photos) - MAX_IMAGES} more photos not shown)")
+        if len(out) == 1 + (1 if _policy(s) else 0):
+            out.append("No work saved yet for this exercise.")
+        out.append(f"Workspace: {_link(f'/s/{s.course.semester.slug}/w/{s.id}?e={e.id}')}")
+        return out
+
+
+@server.tool(annotations=WRITES)
+def update_exercise(
+    exercise_id: int,
+    status: Literal["not_started", "in_progress", "done", "skipped"],
+    confidence: Literal["solo", "hints", "solution"] | None = None,
+) -> str:
+    """Record progress on an exercise. For "done", confidence says how: solo (on their own),
+    hints, or solution (after seeing the solution). Only do this when the user says so."""
+    with _db() as db:
+        e = _http(sheets.update_exercise, exercise_id, ExerciseUpdate(status=status, confidence=confidence), db)
+        return f"Exercise {e.label} on “{e.sheet.title}” is now: {_status(e.status, e.confidence)}."
+
+
+@server.tool(annotations=WRITES)
+def add_exercises(sheet_id: int, spec: str) -> str:
+    """Split a sheet into exercises, like the app's quick entry: "1-6, 7a-c, (8)" (ranges,
+    lettered parts, parentheses = optional). For textbook references use labels like
+    "1.1.13ace" (section 1.1, exercise 13, parts a, c, e). Read the sheet first."""
+    with _db() as db:
+        s = _http(sheets.add_exercises, sheet_id, ExerciseSpecIn(spec=spec), db)
+        labels = ", ".join(e.label for e in s.exercises)
+        return f"“{s.title}” now has {len(s.exercises)} exercises: {labels}"
+
+
+# --- Prompts (shown in Claude Desktop's "+" menu) ---------------------------------------------
+
+
+@server.prompt(title="Study session")
+def study_session() -> str:
+    """Start studying: see where you stand and pick what to work on."""
+    return (
+        "Let's study. Use StudyBuddy's overview to see where I stand, then suggest what I should work "
+        "on now: deadlines first, then this week's sheets, then catching up (oldest first, weighted by "
+        "ECTS). Keep it short and ask me what I want to start with."
+    )
+
+
+@server.prompt(title="Help with an exercise")
+def help_with_exercise(course: str, exercise: str) -> str:
+    """Get hints for an exercise, e.g. course "DS820", exercise "sheet 3, 1.5.9ab"."""
+    return (
+        f"I'm working on {exercise} in {course}. Find it with the StudyBuddy tools (list_sheets, get_sheet, "
+        "then read the sheet's PDF), look at what I've written so far (get_my_work) and the lecture pages "
+        "it builds on. Then help me get started with a hint or a guiding question, not the solution."
+    )
+
+
+@server.prompt(title="Check my work")
+def check_my_work(course: str, exercise: str) -> str:
+    """Have your saved answer to an exercise checked, e.g. course "DS827", exercise "W41, problem 2"."""
+    return (
+        f"Check my answer to {exercise} in {course}. Find the exercise and read it, then read my work "
+        "(get_my_work). Solve it yourself first, then compare: tell me what's right, point out the first "
+        "real mistake precisely, and give a hint to fix it rather than the fix itself."
+    )
+
+
+if __name__ == "__main__":
+    server.run()

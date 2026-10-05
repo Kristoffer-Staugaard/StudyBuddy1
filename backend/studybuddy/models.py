@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime
 from typing import Literal
 
-from sqlalchemy import JSON, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import DDL, JSON, ForeignKey, String, Text, UniqueConstraint, event
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from studybuddy.db import Base
@@ -199,3 +199,16 @@ class AnswerPhoto(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
     exercise: Mapped[Exercise] = relationship(back_populates="photos")
+
+
+# The full-text page index isn't a model (FTS5 virtual table, see studybuddy.pages). Migration
+# 0006 creates it in the real database; this creates it wherever tables are created from the
+# models directly (tests).
+event.listen(
+    Base.metadata,
+    "after_create",
+    DDL(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS page_text USING fts5("
+        "text, material_id UNINDEXED, page_no UNINDEXED, tokenize = 'unicode61 remove_diacritics 2')"
+    ),
+)

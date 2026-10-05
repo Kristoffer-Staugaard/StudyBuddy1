@@ -280,3 +280,13 @@ class RevisionOut(BaseModel):
     notes_md: str
     code: str
     created_at: datetime
+
+
+class SearchHit(BaseModel):
+    material_id: int
+    course_id: int
+    title: str
+    kind: MaterialKind
+    week_start: date
+    page: int
+    snippet: str  # matched words wrapped in **…**

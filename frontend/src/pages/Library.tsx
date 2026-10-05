@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { api, type Course, type Material, type MaterialKind, type MaterialUpdate, type SemesterDetail } from "../api";
 import { CourseSelect, inputClass, KindSelect, WeekSelect } from "../components/Fields";
+import { SearchResults } from "../components/SearchResults";
 import { ErrorState, Loading } from "../components/States";
 import { useToast } from "../components/Toast";
 import { KIND_BADGE, KIND_LABEL, weekHeading } from "../labels";
@@ -15,6 +16,17 @@ export function Library() {
   const semQuery = useQuery({ queryKey: ["semester", slug], queryFn: () => api.semester(slug!) });
   const matQuery = useQuery({ queryKey: ["materials", slug], queryFn: () => api.materials(slug!) });
   const { pickFiles } = useUpload();
+  // Search box text; the debounced copy goes into the URL (?q=) and drives the results.
+  const [typed, setTyped] = useState(params.get("q") ?? "");
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const next = new URLSearchParams(params);
+      if (typed.trim()) next.set("q", typed.trim());
+      else next.delete("q");
+      if (next.toString() !== params.toString()) setParams(next, { replace: true });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [typed, params, setParams]);
 
   if (semQuery.isPending || matQuery.isPending) return <Loading />;
   if (semQuery.error) return <ErrorState error={semQuery.error} />;
@@ -22,6 +34,7 @@ export function Library() {
   const sem = semQuery.data;
 
   const courseCode = params.get("course");
+  const query = (params.get("q") ?? "").trim();
   const kind = params.get("kind") as MaterialKind | null;
   const courseById = new Map(sem.courses.map((c) => [c.id, c]));
   const visible = matQuery.data.filter(
@@ -71,7 +84,18 @@ export function Library() {
         </div>
       </div>
 
-      {groups.size === 0 ? (
+      <input
+        type="search"
+        value={typed}
+        onChange={(e) => setTyped(e.target.value)}
+        placeholder="Search inside your PDFs, e.g. “Gaussian elimination” or “hypothesis test”"
+        aria-label="Search inside your PDFs"
+        className={inputClass}
+      />
+
+      {query.length >= 2 ? (
+        <SearchResults slug={sem.slug} query={query} course={courseCode ?? undefined} courses={sem.courses} />
+      ) : groups.size === 0 ? (
         <div className="rounded-xl border-2 border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700">
           {matQuery.data.length === 0
             ? "Nothing here yet. Drop PDFs or zip files anywhere on this page, or click Upload PDFs."

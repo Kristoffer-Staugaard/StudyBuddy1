@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from studybuddy import storage
+from studybuddy import pages, storage
 from studybuddy.common import check_week, get_or_404, get_semester
 from studybuddy.db import get_session
 from studybuddy.guess import CourseRef, PdfFacts, guess_placement
@@ -21,6 +21,7 @@ from studybuddy.models import Course, Material, Semester
 from studybuddy.pdf import PdfError, read_pdf_info
 from studybuddy.sheets import sync_sheet_with_material
 from studybuddy.schemas import (
+    SearchHit,
     DuplicateOut,
     Guess,
     MaterialCreate,
@@ -124,6 +125,8 @@ def create_material(body: MaterialCreate, db: Session = Depends(get_session)):
     except Exception:
         stored.replace(staged)  # put the file back so a retry works
         raise
+    pages.index_material(db, material)  # make its text searchable
+    db.commit()
     return material
 
 
@@ -191,8 +194,26 @@ def update_material(material_id: int, body: MaterialUpdate, db: Session = Depend
 def delete_material(material_id: int, db: Session = Depends(get_session)):
     material = get_or_404(db, Material, material_id)
     path = storage.absolute(material.file_path)
+    pages.remove_material(db, material.id)
     db.delete(material)
     db.commit()
     path.unlink(missing_ok=True)
     storage.remove_empty_parents(path)
     return Response(status_code=204)
+
+
+@router.get("/semesters/{slug}/search", response_model=list[SearchHit])
+def search_material(slug: str, q: str, course: str | None = None, db: Session = Depends(get_session)):
+    """Pages of the semester's PDFs that mention all words of `q` (best first)."""
+    sem = get_semester(db, slug)
+    courses = [c for c in sem.courses if course is None or c.code.lower() == course.lower()]
+    materials = {m.id: m for c in courses for m in c.materials}
+    hits = pages.search(db, q, list(materials), limit=60)
+    return [
+        SearchHit(
+            material_id=h.material_id, course_id=materials[h.material_id].course_id,
+            title=materials[h.material_id].title, kind=materials[h.material_id].kind,
+            week_start=materials[h.material_id].week_start, page=h.page_no, snippet=h.snippet,
+        )
+        for h in hits
+    ]
