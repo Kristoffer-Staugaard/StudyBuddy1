@@ -1,0 +1,57 @@
+# StudyBuddy
+
+Personal study tracker + per-course AI tutor. Runs locally; course material never leaves your Mac (except the snippets sent to the Claude API from step 5 on). Design: [docs/DESIGN.md](docs/DESIGN.md).
+
+## Run it
+
+```bash
+make setup   # once: Python venv, npm packages, database, imports semesters/2026-autumn.toml
+make dev     # backend on :8000 + frontend on :5173, live reload
+```
+
+Open http://localhost:5173. `make help` lists every command.
+
+**Adding material:** drag PDFs or zip files anywhere onto the app (or click Upload). Zips are unpacked in the browser (nested zips too); only the PDFs inside are added, and other files are listed as skipped. Each PDF's course, week and type are guessed from its filename, the folders it sat in inside the zip, its first page, and the date the PDF was created; check them in the review table and click Add.
+
+**Tracking progress:** every PDF of type *Exercise sheet* or *Graded assignment* becomes a sheet on its course page (click a course on the dashboard). Tick a sheet off as a whole, or split it into exercises with quick entry, e.g. `1-6, 7a-c, (8)`: ranges, lettered parts, and `(…)` for optional ones. Click an exercise to mark it done on your own / with hints / after seeing the solution, in progress or skipped (keys 1–3, i, s, n). Quizzes, e-tests and hand-ins without a PDF are added with **+ Deadline**.
+
+**Working on exercises:** click *Work on this* on a sheet (or *Open in workspace* on an exercise). The sheet's PDF is on the left (switch to any of the course's PDFs, e.g. the textbook); on the right you answer each exercise as Notes (Markdown + LaTeX with live preview and a symbol bar), Photos (drop, paste ⌘V, or pick; iPhone HEIC works) or Python (runs in the browser via Pyodide, loaded from cdn.jsdelivr.net the first time; numpy/matplotlib/sympy load automatically; `input()` reads from *Program input*). Everything autosaves; starting work marks an exercise *in progress*, and marking it done keeps a snapshot of the answer.
+
+**Teach the guesser:** if PDFs from a course rarely mention its code, add the names they do mention (Danish course name, textbook, sibling course codes) to `aliases` for that course in the semester file and re-run `make import-semester`. Filter the library by a course first and files without a course code default to that course.
+
+**Time travel** (for testing date logic): add `?today=YYYY-MM-DD` to the URL, e.g. `http://localhost:5173/?today=2026-10-14` shows fall break.
+
+## Layout
+
+```
+backend/studybuddy/   FastAPI app (Python)
+  main.py             app entry; serves the API under /api (and the built frontend)
+  api.py              semester endpoints
+  materials.py        upload → review → library endpoints (list, view, edit, delete)
+  guess.py            guesses course/week/type for an uploaded PDF (pure functions, unit-tested)
+  pdf.py              reads PDFs (page count, first-page text) with PyMuPDF
+  storage.py          where files live: data/staging → data/files/<semester>/<course>/<week>/
+  sheets.py           sheets, exercises, deadlines and the progress endpoint
+  answers.py          your answers: autosaved notes/code, photos, earlier versions
+  images.py           photos → upright JPEG ≤ 2000 px (HEIC supported)
+  progress.py         how far behind you are (pure functions, unit-tested)
+  exercise_spec.py    quick entry parser: "1-6, 7a-c, (8)"
+  models.py           database tables (SQLAlchemy)
+  schemas.py          JSON shapes the API sends and receives (Pydantic)
+  weeks.py            semester calendar logic (pure functions, unit-tested)
+  import_semester.py  imports a semester TOML file
+backend/migrations/   database schema history (Alembic)
+backend/tests/        pytest
+frontend/src/         React + TypeScript (Vite, TanStack Query, Tailwind)
+  workspace/          answer editor (CodeMirror), math preview (KaTeX), photos, Python worker (Pyodide)
+semesters/            one TOML file per semester
+data/                 database + uploaded files (git-ignored, back this up)
+```
+
+## New semester
+
+1. Copy `semesters/2026-autumn.toml` to e.g. `semesters/2027-spring.toml`.
+2. Change slug, name, dates, break weeks (Mondays) and courses.
+3. `make import-semester FILE=semesters/2027-spring.toml`
+
+Once its start date is the nearest upcoming one, it becomes the default view. Old semesters stay available in the switcher.

@@ -1,0 +1,19 @@
+# Private data: database, uploaded course material, sample PDFs
+data/
+samples/
+
+# Secrets
+.env
+
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+.DS_Store

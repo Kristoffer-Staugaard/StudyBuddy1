@@ -1,0 +1,189 @@
+# StudyBuddy — design
+
+Personal, local-only study app: tracks how far behind/ahead you are on exercise sheets per course, and gives each course an AI tutor that knows the course material and your progress. Single user, no login, runs on your Mac.
+
+Approved 2026-10-05 (ISO week 41). This document is the reference for every build step; update it when a decision changes.
+
+---
+
+## 1. Product decisions
+
+### Progress
+- Exercise status: `not_started | in_progress | done | skipped`. **Skipped** is a deliberate triage decision and removes the exercise from "behind".
+- Optional confidence when done: `solo | hints | solution` — feeds exam revision later.
+- Exercises have an effort size `S | M | L` (weights 1/2/4, default M, AI suggests one at upload).
+- A sheet assigned to week *W* is "expected" once week *W* is over. Unfinished expected work = behind.
+- States per course: **Behind** (expected work left) · **On track** · **Ahead of week** (current week's sheets also done).
+- Shown as "≈ 1.5 weeks behind" (behind effort ÷ average effort per sheet in that course). Overall = ECTS-weighted.
+- Optional per-course `behind_rule` (e.g. sheet must be ready before the exercise class weekday).
+- Break weeks don't count.
+
+### Deadlines (graded work)
+- Generalised "graded sheet": hand-ins, quizzes, e-tests, project milestones. Has `due_at`, `weight_pct`, `ai_policy`.
+- `ai_policy`: `full | hints_only | no_ai`. While a graded item is open, its problems are injected into **every** tutor prompt for that course as protected problems, so the guard can't be bypassed from another chat.
+- A quiz/e-test without a PDF is a graded sheet with zero exercises (a dated checkbox).
+
+### Tutor
+- Explicit actions: **Hint** (escalating: nudge → key idea → outline) · **Check my work** · **Explain concept** · **Show solution** (absent for protected items) · free chat.
+- Check my work: higher reasoning effort; solve independently first, compare step by step, name the weakest step before a verdict. Uses the official solution sheet when uploaded.
+- Answers in the language you write in, keeps the course's terminology.
+- Cites slides via the API citations feature → clickable chips that jump the PDF viewer.
+- Attempts can be typed (Markdown + LaTeX), code (+ run output), or a **photo of handwritten work**.
+
+### Material kinds
+`lecture | sheet | solution | assignment | past_exam | reading | other` (`reading` = textbook chapters, section excerpts, books)
+
+### Guessing where an upload belongs
+Clues, most specific first: filename → PDF text → folders inside a zip (deepest first) → other PDFs from the same zip. Course: code, name or any of the course's `aliases` (semester file). Week: week markers in names ("uge 37" = calendar week, "week 3" = teaching week when ambiguous); for sheets a week in the page header, then written dates, the PDF's creation date, the sheet number; for lectures written dates and the creation date come first, since lecture text often mentions other weeks. Tested against the real autumn-2026 material: course 59/61, type 59/61, week 52/61 right before review.
+
+### As built (step 3)
+- Every library PDF of kind `sheet`/`assignment` gets a sheet automatically (kept in sync on edit; retyping a PDF that has tracked exercises is refused). Sheets without a PDF (quizzes, book exercises) are created on the course page.
+- An unsplit sheet counts as one exercise of the course's average sheet size; split sheets count their exercises.
+- Weeks behind = unfinished effort from past weeks ÷ average effort per week with sheets (so two sheets a week, as in DS803, is one week of work).
+- "Mark all done" leaves already-done exercises (and their confidence) alone; skipped stay skipped.
+- Every status change is logged in `status_event` for pace/burndown charts later.
+
+### As built (step 4: workspace)
+- One living `answer` per exercise (notes_md, code, last run output), autosaved 0.8 s after typing and on exercise switch / page close; `answer_revision` snapshots at most every 10 min of editing plus one when marked done (restore UI: later); `answer_photo` rows with JPEGs under `data/answers/<exercise>/` (orphaned files are removed at startup).
+- Saving work or adding a photo to a not-started exercise marks it in progress.
+- Python runs in a Web Worker with Pyodide 314.0.7 from jsDelivr (needs internet the first time, then browser-cached). Fresh globals per run (`__name__ == "__main__"`), stdin from a text box, matplotlib figures returned as PNGs, Stop = terminate the worker.
+- Not yet: R (phase 2), multi-file programs, restoring old versions in the UI.
+
+### Catch-up planner (phase 2, deterministic — no AI)
+Input: hours available this week. Split by ECTS share. Priority: current week first → deadlines → backlog oldest-first (cumulative courses) → suggest skips.
+
+---
+
+## 2. Multiple semesters
+
+The app is meant to be reused every semester.
+
+- Every course belongs to a semester; everything else (materials, sheets, exercises, progress, tutor threads) hangs off a course. Switching semester switches the whole dashboard; nothing leaks between semesters.
+- **Weeks are stored as the Monday date** (`week_start`), not ISO week numbers, so they stay correct across New Year (autumn exams run into January) and across years. The UI shows them as "Week 41".
+- A semester has `start_date` (Monday of the first teaching week), `teaching_end_date`, `end_date` (end of exam period) and `break_weeks` (Mondays). Spring's Easter break works the same as autumn's fall break.
+- Weeks after `teaching_end_date` are exam-period weeks; material (e.g. past exams, revision notes) can be filed there too.
+- **Current semester** is picked by date: the one containing today → else the next upcoming → else the latest past. Creating next semester's definition makes it the default view automatically.
+- Semester definitions live in `semesters/<slug>.toml` and are imported with `make import-semester FILE=...` (idempotent: re-run after editing). A setup UI comes before February 2027.
+- Course codes may repeat across semesters (retakes): each run is its own course row (`UNIQUE(semester_id, code)`).
+- Files: `data/files/<semester>/<course>/<week>/…`.
+- Past semesters stay browsable and searchable; their tutors keep working (useful for re-exams).
+- Phase 4: link earlier courses as prerequisites so a later course's tutor can search them (e.g. an ML course using DS827's slides). Confidence data and the MCQ bank carry over.
+
+---
+
+## 3. Architecture
+
+```
+Browser (React + Vite)                 Local backend (FastAPI)                  Disk: data/
+┌─────────────────────────────┐  HTTP  ┌───────────────────────────────┐        ┌─────────────────┐
+│ Dashboard · Library ·       │◄──────►│ REST API                      │◄──────►│ studybuddy.db   │
+│ Workspace                   │  SSE   │ Ingestion jobs (PDF → pages)  │        │ files/…         │
+│ PDF.js · CodeMirror · KaTeX │        │ Progress engine (pure funcs)  │        └─────────────────┘
+│ Pyodide in a Web Worker     │        │ Tutor: context builder ───────┼──► Claude API
+└─────────────────────────────┘        │ Cost ledger + monthly cap     │
+                                       └───────────────────────────────┘
+```
+
+- Dev: Vite on :5173 proxies `/api` to FastAPI on :8000. "Prod": FastAPI serves the built frontend on :8000 (one process).
+- Back up by copying `data/` (Time Machine covers it). `data/` and `samples/` are git-ignored — course material stays private.
+
+| Layer | Choice | Why |
+|---|---|---|
+| Frontend | React + TS + Vite, TanStack Query, React Router, Tailwind | Familiar, nothing exotic |
+| PDF viewer | PDF.js | Page jumps for citations |
+| Math answers | CodeMirror 6 (Markdown) + KaTeX | Fast typed math; same renderer for tutor output |
+| Python | Pyodide in a Web Worker | Free, in-browser, numpy/sympy; worker = killable |
+| R (phase 2) | WebR in a Web Worker | Same pattern |
+| Backend | Python + FastAPI | Best PDF tooling, first-class Anthropic SDK |
+| DB | SQLite + SQLAlchemy 2 + Alembic migrations; FTS5 for search | Zero setup, one file, schema evolves safely |
+| PDFs | PyMuPDF (backend), PDF.js via react-pdf (viewer) | Per-page text and page images. PyMuPDF is AGPL: fine for personal use, matters only if the app is ever distributed |
+| AI | `anthropic` Python SDK, streamed to the browser via SSE | |
+
+---
+
+## 4. Data model
+
+```
+semester      id, slug "2026-autumn", name, start_date, teaching_end_date, end_date,
+              break_weeks [Monday dates]
+course        id, semester_id, code, name, ects, language, color, editors[math|python|r],
+              exam_format, behind_rule                         UNIQUE(semester_id, code)
+material      id, course_id, week_start, kind, title, file_path, sha256, page_count,
+              status[processing|ready|failed]
+page          id, material_id, page_no, text_md, summary, keywords   (FTS5 index)
+sheet         id, course_id, material_id?, week_start, kind[exercise|graded],
+              due_at?, weight_pct?, ai_policy[full|hints_only|no_ai], solution_material_id?
+exercise      id, sheet_id, parent_id?, label "3.2b", text_md, page_from, page_to,
+              effort[S|M|L], optional
+progress      exercise_id PK, status, confidence?, updated_at
+status_event  exercise_id, from, to, at          (history → burndown, pace)
+attempt       id, exercise_id, kind[text|code|image], content, run_output?, created_at
+thread        id, course_id, exercise_id?, model
+message       id, thread_id, role, action, content, citations,
+              tokens_in/out, cache_read/write, cost_usd
+course_note   id, course_id, note, source_thread_id      (phase 2 "what you struggle with")
+```
+
+Tables are added by the build step that needs them, each with an Alembic migration.
+
+---
+
+## 5. AI tutor context
+
+### A. Ingestion (once per PDF, background job)
+1. Save PDF, hash for dedupe.
+2. PyMuPDF: text per page (free).
+3. Page image → Haiku 4.5 → clean Markdown + LaTeX, one-line summary, keywords in Danish **and** English (cross-language keyword search). ≈ $0.10–0.20 per 40-slide lecture, one-time; skip vision on pages whose text extraction is clean.
+4. Exercise sheets → structured JSON (label, text, pages, effort guess) → confirmed by you in an editable table.
+5. Per-lecture outline (~200 tokens). All outlines = the course's table of contents.
+
+### B. Request layout (stable → volatile, for prompt caching)
+```
+tools        search_material(query, week?) · get_pages(material, pages)
+system [1]   tutor rules                                         ← same for all courses
+       [2]   course profile + lecture outlines + protected problems  ← cached per course
+msg 1        exercise, progress snapshot (frozen at thread start), top-k slides as
+             citable documents, official solution (hidden unless asked)  ← cached per thread
+ …           conversation                                        ← automatic caching
+ last        message + attempt + action
+```
+- 1-hour cache TTL: study pace means 5–60 min gaps between messages.
+- Model routing (each action's model is a setting; cost ledger shows real numbers):
+  - Haiku 4.5 — ingestion, splitting, session notes
+  - Sonnet 5.5 (low–medium effort) — tutor chat, hints, explanations
+  - Opus 5.5 (high effort) — one-off "deep check"
+- Hard monthly cap enforced by the backend. Estimate: $5–15/month + $5–10 one-time ingestion.
+
+---
+
+## 6. Build plan
+
+### MVP (target: end of fall break)
+1. **Skeleton** — FastAPI + React + SQLite/Alembic, multi-semester model, semester import, dashboard shell with semester switcher.
+2. **Library & upload** — multi-file drop (PDFs and zips; zip folder names are guessing clues), guessed course/week/type (filename, first-page text, dates, page shape), review table, duplicate detection, PDF viewer with `#page=N` jumps. Backfill weeks 36–41.
+3. **Exercises & progress** — quick entry ("1–6, 7a–c"), status/skip/confidence, behind/on-track/ahead per course and overall, deadline items.
+4. **Workspace** — sheet left; Markdown+KaTeX answer, photo attachments, Pyodide runner right.
+5. **Ingestion** — transcription, FTS search, lecture outlines, AI exercise splitting.
+6. **Tutor** — threads, actions, streaming, slide citations, hand-in guard, cost meter + cap.
+
+### Later
+- **Phase 2:** catch-up planner · WebR (DS803) · course notes · Opus deep check · burndown charts · **semester setup UI (before Feb 2027)**.
+- **Phase 3 (exam prep):** MCQ practice from lectures + past exams · spaced repetition of misses and "used solution" exercises · exam countdown.
+- **Phase 4:** MCP server for Claude Desktop · iPad/phone access on LAN · local multilingual embeddings if keyword search misses · prerequisite links between courses across semesters · automatic backups.
+- **Out of scope:** auth, hosting, itslearning scraping, vector DB.
+
+---
+
+## 7. Defaults taken (open questions — change any time)
+
+| Question | Default |
+|---|---|
+| Where math is solved | Paper/iPad → photo upload in MVP |
+| Solution sheets published | Sometimes → supported as material kind |
+| AI rules for graded work | `hints_only`, `no_ai` available per item |
+| DS827 computational tool | Python/NumPy; R deferred to phase 2 |
+| Teaching weeks | Weeks 36–50 (2026-08-31 → 2026-12-11), week 42 break, exams to 2027-01-31 |
+| Stack | React + TS / Python + FastAPI |
+| API budget | $10/month cap |
+| Sub-exercises | Tracked separately, rolled up under the parent |
+| Devices | Mac only for now |

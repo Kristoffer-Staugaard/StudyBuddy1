@@ -1,0 +1,282 @@
+"""API request/response shapes (Pydantic). These are what the frontend sends and receives as JSON."""
+
+from datetime import UTC, date, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from studybuddy.models import MaterialKind
+from studybuddy.weeks import Phase, WeekKind
+
+
+class WeekOut(BaseModel):
+    start: date
+    iso_year: int
+    iso_week: int
+    teaching_no: int | None
+    kind: WeekKind
+
+
+class CourseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    code: str
+    name: str
+    ects: float
+    language: str
+    color: str
+    editors: list[str]
+    exam_format: str
+    aliases: list[str]
+
+
+class SemesterSummary(BaseModel):
+    id: int
+    slug: str
+    name: str
+    start_date: date
+    teaching_end_date: date
+    end_date: date
+    phase: Phase
+    is_current: bool
+
+
+class SemesterDetail(SemesterSummary):
+    today: date
+    break_weeks: list[date]
+    weeks: list[WeekOut]  # teaching, break and exam-period weeks
+    current_week: WeekOut | None
+    teaching_weeks_total: int
+    courses: list[CourseOut]
+
+
+# --- Materials ---------------------------------------------------------------------------
+
+
+class MaterialOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    course_id: int
+    sheet_id: int | None  # set for exercise sheets and assignments
+    week_start: date
+    kind: MaterialKind
+    title: str
+    original_filename: str
+    page_count: int
+    size_bytes: int
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def _assume_utc(cls, v: datetime) -> datetime:
+        # SQLite drops the timezone; we always store UTC.
+        return v if v.tzinfo else v.replace(tzinfo=UTC)
+
+
+class MaterialCreate(BaseModel):
+    upload_id: str = Field(pattern=r"^[0-9a-f]{64}$")  # strict: it becomes part of a file path
+    filename: str = Field(min_length=1, max_length=256)
+    course_id: int
+    week_start: date
+    kind: MaterialKind
+    title: str = Field(min_length=1, max_length=256)
+
+
+class MaterialUpdate(BaseModel):
+    course_id: int | None = None
+    week_start: date | None = None
+    kind: MaterialKind | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class Guess(BaseModel):
+    """Suggested placement for an uploaded file. Each *_reason explains the guess to the user."""
+
+    course_id: int | None
+    course_reason: str | None
+    week_start: date | None
+    week_reason: str | None
+    kind: MaterialKind
+    kind_reason: str
+    title: str
+
+
+class DuplicateOut(BaseModel):
+    material_id: int
+    semester_slug: str
+    course_code: str
+    title: str
+    week_start: date
+
+
+class UploadAnalysis(BaseModel):
+    upload_id: str  # sha256 of the file; pass it to POST /api/materials to keep the file
+    filename: str
+    size_bytes: int
+    page_count: int
+    duplicates: list[DuplicateOut]
+    guess: Guess
+
+
+# --- Sheets, exercises and progress ------------------------------------------------------
+
+from studybuddy.models import AiPolicy, Confidence, Effort, SheetKind, Status  # noqa: E402
+from studybuddy.progress import State  # noqa: E402
+
+
+class ExerciseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    label: str
+    effort: Effort
+    optional: bool
+    status: Status
+    confidence: Confidence | None
+
+
+class SheetOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    course_id: int
+    material_id: int | None
+    week_start: date
+    title: str
+    kind: SheetKind
+    status: Status
+    confidence: Confidence | None
+    due_at: datetime | None
+    weight_pct: float | None
+    ai_policy: AiPolicy
+    exercises: list[ExerciseOut]
+
+
+class SheetCreate(BaseModel):
+    """A sheet without a PDF: a quiz, an e-test, or "book exercises 2.1–2.5"."""
+
+    course_id: int
+    title: str = Field(min_length=1, max_length=256)
+    kind: SheetKind = "exercise"
+    week_start: date | None = None  # required for exercise sheets; graded ones use the due date's week
+    due_at: datetime | None = None
+    weight_pct: float | None = Field(default=None, ge=0, le=100)
+    ai_policy: AiPolicy | None = None
+
+
+class SheetUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=256)
+    week_start: date | None = None
+    kind: SheetKind | None = None
+    status: Status | None = None
+    confidence: Confidence | None = None
+    due_at: datetime | None = None
+    weight_pct: float | None = Field(default=None, ge=0, le=100)
+    ai_policy: AiPolicy | None = None
+
+
+class SheetComplete(BaseModel):
+    status: Literal["done", "not_started"]
+    confidence: Confidence | None = None
+
+
+class ExerciseSpecIn(BaseModel):
+    spec: str = Field(max_length=4000)
+
+
+class ParsedExerciseOut(BaseModel):
+    label: str
+    optional: bool
+    effort: Effort
+
+
+class ExerciseUpdate(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=32)
+    effort: Effort | None = None
+    optional: bool | None = None
+    status: Status | None = None
+    confidence: Confidence | None = None
+
+
+class CourseProgressOut(BaseModel):
+    course_id: int
+    state: State
+    expected_effort: float
+    done_effort: float
+    behind_effort: float
+    weeks_behind: float | None
+    sheets_behind: int
+    current_total: float
+    current_done: float
+    unsplit_sheets: int
+
+
+class DeadlineOut(BaseModel):
+    sheet_id: int
+    course_id: int
+    material_id: int | None
+    title: str
+    due_at: datetime
+    weight_pct: float | None
+    status: Status
+    exercises_total: int
+    exercises_done: int
+
+
+class ProgressOut(BaseModel):
+    today: date
+    current_week_start: date
+    overall_state: State
+    overall_weeks_behind: float | None
+    courses: list[CourseProgressOut]
+    deadlines: list[DeadlineOut]
+
+
+# --- Answers -------------------------------------------------------------------------------
+
+
+class PhotoOut(BaseModel):
+    id: int
+    url: str
+    width: int
+    height: int
+    created_at: datetime
+
+
+class AnswerOut(BaseModel):
+    exercise_id: int
+    exercise_status: Status
+    notes_md: str
+    code: str
+    code_language: str
+    code_output: str
+    updated_at: datetime | None
+    photos: list[PhotoOut]
+    revision_count: int
+
+
+class AnswerUpdate(BaseModel):
+    notes_md: str | None = Field(default=None, max_length=200_000)
+    code: str | None = Field(default=None, max_length=200_000)
+    code_language: Literal["python", "r"] | None = None
+    code_output: str | None = Field(default=None, max_length=200_000)
+
+
+class AnswerSummary(BaseModel):
+    """Which exercises on a sheet have any work, for the dots on the exercise chips."""
+
+    exercise_id: int
+    notes: bool
+    code: bool
+    photos: int
+
+
+class RevisionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    notes_md: str
+    code: str
+    created_at: datetime

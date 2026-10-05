@@ -1,0 +1,47 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { createBrowserRouter, RouterProvider } from "react-router";
+
+import "./index.css";
+import { Layout } from "./components/Layout";
+import { Loading } from "./components/States";
+import { CoursePage } from "./pages/CoursePage";
+import { CurrentSemesterRedirect } from "./pages/CurrentSemesterRedirect";
+import { Library } from "./pages/Library";
+import { SemesterDashboard } from "./pages/SemesterDashboard";
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+});
+
+const router = createBrowserRouter([
+  {
+    element: <Layout />,
+    children: [
+      { index: true, element: <CurrentSemesterRedirect /> },
+      { path: "s/:slug", element: <SemesterDashboard /> },
+      { path: "s/:slug/library", element: <Library /> },
+      { path: "s/:slug/c/:code", element: <CoursePage /> },
+      // The viewer pulls in PDF.js (~1 MB), so load it only when a PDF is opened.
+      {
+        path: "s/:slug/w/:sheetId",
+        HydrateFallback: Loading, // editor, math rendering and PDF viewer load on demand
+        lazy: async () => ({ Component: (await import("./pages/WorkspacePage")).WorkspacePage }),
+      },
+      {
+        path: "s/:slug/m/:id",
+        HydrateFallback: Loading, // shown while the viewer's code loads when opened directly by URL
+        lazy: async () => ({ Component: (await import("./pages/MaterialViewer")).MaterialViewer }),
+      },
+    ],
+  },
+]);
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  </StrictMode>,
+);

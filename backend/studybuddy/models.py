@@ -1,0 +1,201 @@
+"""Database tables. Every course belongs to a semester; later tables hang off course."""
+
+from datetime import UTC, date, datetime
+from typing import Literal
+
+from sqlalchemy import JSON, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from studybuddy.db import Base
+from studybuddy.weeks import Week, semester_weeks
+
+MaterialKind = Literal["lecture", "sheet", "solution", "assignment", "past_exam", "reading", "other"]
+SheetKind = Literal["exercise", "graded"]
+Status = Literal["not_started", "in_progress", "done", "skipped"]
+Confidence = Literal["solo", "hints", "solution"]  # how a "done" was achieved
+Effort = Literal["S", "M", "L"]
+AiPolicy = Literal["full", "hints_only", "no_ai"]
+
+# Materials of these kinds get a trackable sheet automatically.
+SHEET_KIND_FOR_MATERIAL: dict[str, SheetKind] = {"sheet": "exercise", "assignment": "graded"}
+
+
+class Semester(Base):
+    __tablename__ = "semester"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    slug: Mapped[str] = mapped_column(String(32), unique=True)  # "2026-autumn"
+    name: Mapped[str] = mapped_column(String(64))  # "Autumn 2026"
+    start_date: Mapped[date]  # Monday of the first teaching week
+    teaching_end_date: Mapped[date]  # last teaching day
+    end_date: Mapped[date]  # end of the exam period
+    # Mondays of weeks without teaching, stored as ISO strings ("2026-10-12")
+    break_weeks: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+    courses: Mapped[list["Course"]] = relationship(
+        back_populates="semester", cascade="all, delete-orphan", order_by="Course.code"
+    )
+
+    def weeks(self) -> list[Week]:
+        breaks = [date.fromisoformat(d) for d in self.break_weeks]
+        return semester_weeks(self.start_date, self.teaching_end_date, self.end_date, breaks)
+
+
+class Course(Base):
+    __tablename__ = "course"
+    __table_args__ = (UniqueConstraint("semester_id", "code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    semester_id: Mapped[int] = mapped_column(ForeignKey("semester.id", ondelete="CASCADE"))
+    code: Mapped[str] = mapped_column(String(16))  # "DS820"
+    name: Mapped[str] = mapped_column(String(128))
+    ects: Mapped[float]
+    language: Mapped[str] = mapped_column(String(16), default="en")  # "da", "en", "da/en"
+    color: Mapped[str] = mapped_column(String(16), default="#6366f1")
+    editors: Mapped[list[str]] = mapped_column(JSON, default=list)  # "math" | "python" | "r"
+    exam_format: Mapped[str] = mapped_column(String(256), default="")
+    # Other names that identify the course in PDFs: Danish name, sibling course codes,
+    # textbook, ... Used when guessing the course of an upload.
+    aliases: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # When an unfinished sheet counts as behind. Only "end_of_week" for now.
+    behind_rule: Mapped[str] = mapped_column(String(32), default="end_of_week")
+
+    semester: Mapped[Semester] = relationship(back_populates="courses")
+    materials: Mapped[list["Material"]] = relationship(back_populates="course", cascade="all, delete-orphan")
+
+
+class Material(Base):
+    """An uploaded PDF. The file lives at data/<file_path>; the row holds where it belongs."""
+
+    __tablename__ = "material"
+    # The same PDF may be reused when a course runs again, but not twice in one course.
+    __table_args__ = (UniqueConstraint("course_id", "sha256"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("course.id", ondelete="CASCADE"), index=True)
+    week_start: Mapped[date] = mapped_column(index=True)  # Monday of the week it belongs to
+    kind: Mapped[str] = mapped_column(String(16))  # see MaterialKind
+    title: Mapped[str] = mapped_column(String(256))
+    original_filename: Mapped[str] = mapped_column(String(256))
+    file_path: Mapped[str] = mapped_column(String(512))  # relative to the data dir
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    size_bytes: Mapped[int]
+    page_count: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    course: Mapped[Course] = relationship(back_populates="materials")
+    sheet: Mapped["Sheet | None"] = relationship(back_populates="material", cascade="all, delete-orphan")
+
+    @property
+    def sheet_id(self) -> int | None:
+        return self.sheet.id if self.sheet else None
+
+
+class Sheet(Base):
+    """Something to work through: an exercise sheet, or a graded item with a deadline (hand-in,
+    quiz, e-test). Usually backed by a PDF in the library, but it doesn't have to be (a quiz, or
+    "book exercises 2.1–2.5").
+
+    A sheet without exercises counts as a single exercise, tracked by its own `status`. Once split
+    into exercises, those are tracked instead. For graded sheets `status` = done means handed in.
+    """
+
+    __tablename__ = "sheet"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("course.id", ondelete="CASCADE"), index=True)
+    material_id: Mapped[int | None] = mapped_column(ForeignKey("material.id", ondelete="CASCADE"), unique=True)
+    # Course, week and title mirror the material when there is one (kept in sync on edit).
+    week_start: Mapped[date]
+    title: Mapped[str] = mapped_column(String(256))
+    kind: Mapped[str] = mapped_column(String(16), default="exercise")  # SheetKind
+    status: Mapped[str] = mapped_column(String(16), default="not_started")  # Status
+    confidence: Mapped[str | None] = mapped_column(String(16))  # Confidence
+    due_at: Mapped[datetime | None]  # graded only; local time
+    weight_pct: Mapped[float | None]  # share of the course grade, graded only
+    ai_policy: Mapped[str] = mapped_column(String(16), default="full")  # AiPolicy, used by the tutor
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    course: Mapped[Course] = relationship()
+    material: Mapped[Material | None] = relationship(back_populates="sheet")
+    exercises: Mapped[list["Exercise"]] = relationship(
+        back_populates="sheet", cascade="all, delete-orphan", order_by="Exercise.sort"
+    )
+
+
+class Exercise(Base):
+    __tablename__ = "exercise"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sheet_id: Mapped[int] = mapped_column(ForeignKey("sheet.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(32))  # "3", "7b", "2.14"
+    sort: Mapped[int]
+    effort: Mapped[str] = mapped_column(String(1), default="M")  # Effort
+    optional: Mapped[bool] = mapped_column(default=False)  # doesn't count towards "behind"
+    status: Mapped[str] = mapped_column(String(16), default="not_started")  # Status
+    confidence: Mapped[str | None] = mapped_column(String(16))  # Confidence
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    sheet: Mapped[Sheet] = relationship(back_populates="exercises")
+    answer: Mapped["Answer | None"] = relationship(back_populates="exercise", cascade="all, delete-orphan")
+    photos: Mapped[list["AnswerPhoto"]] = relationship(
+        back_populates="exercise", cascade="all, delete-orphan", order_by="AnswerPhoto.created_at"
+    )
+
+
+class StatusEvent(Base):
+    """History of status changes, for pace and burndown charts later."""
+
+    __tablename__ = "status_event"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    sheet_id: Mapped[int] = mapped_column(ForeignKey("sheet.id", ondelete="CASCADE"), index=True)
+    exercise_id: Mapped[int | None] = mapped_column(ForeignKey("exercise.id", ondelete="CASCADE"))
+    from_status: Mapped[str] = mapped_column(String(16))
+    to_status: Mapped[str] = mapped_column(String(16))
+    at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+class Answer(Base):
+    """Your work on one exercise: typed notes (Markdown + LaTeX) and code. Autosaved while you
+    type; photos of handwritten work are separate rows (AnswerPhoto)."""
+
+    __tablename__ = "answer"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise_id: Mapped[int] = mapped_column(ForeignKey("exercise.id", ondelete="CASCADE"), unique=True)
+    notes_md: Mapped[str] = mapped_column(Text, default="")
+    code: Mapped[str] = mapped_column(Text, default="")
+    code_language: Mapped[str] = mapped_column(String(16), default="python")
+    code_output: Mapped[str] = mapped_column(Text, default="")  # last run, so the tutor can see it
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    exercise: Mapped[Exercise] = relationship(back_populates="answer")
+
+
+class AnswerRevision(Base):
+    """Snapshots of an answer (at most one per 10 minutes of editing, plus one when marked done),
+    so earlier versions can be restored."""
+
+    __tablename__ = "answer_revision"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise_id: Mapped[int] = mapped_column(ForeignKey("exercise.id", ondelete="CASCADE"), index=True)
+    notes_md: Mapped[str] = mapped_column(Text, default="")
+    code: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+class AnswerPhoto(Base):
+    """A photo or screenshot of your work. Stored as JPEG at data/<file_path>."""
+
+    __tablename__ = "answer_photo"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise_id: Mapped[int] = mapped_column(ForeignKey("exercise.id", ondelete="CASCADE"), index=True)
+    file_path: Mapped[str] = mapped_column(String(512))
+    width: Mapped[int]
+    height: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    exercise: Mapped[Exercise] = relationship(back_populates="photos")

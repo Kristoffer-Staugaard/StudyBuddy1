@@ -1,0 +1,41 @@
+"""FastAPI app: the JSON API under /api, plus the built frontend (after `make build`)."""
+
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from studybuddy import answers, api, materials, sheets, storage
+from studybuddy.config import settings
+from studybuddy.db import SessionLocal
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    storage.clean_staging()  # drop uploads that were never confirmed
+    with SessionLocal() as db:
+        answers.collect_orphan_photos(db)  # photos of exercises that were deleted
+    yield
+
+
+app = FastAPI(title="StudyBuddy", lifespan=lifespan)
+app.include_router(api.router, prefix="/api")
+app.include_router(materials.router, prefix="/api")
+app.include_router(sheets.router, prefix="/api")
+app.include_router(answers.router, prefix="/api")
+
+# In dev, Vite serves the frontend on :5173. After `make build`, this process serves it too,
+# so the whole app runs from a single command on :8000.
+dist = settings.frontend_dist
+if (dist / "index.html").exists():
+    app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404)
+        file = dist / path
+        if path and file.is_file() and dist in file.resolve().parents:
+            return FileResponse(file)
+        return FileResponse(dist / "index.html")  # client-side routes

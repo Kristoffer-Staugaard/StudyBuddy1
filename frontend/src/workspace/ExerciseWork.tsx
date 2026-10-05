@@ -1,0 +1,199 @@
+// The answer area for one exercise: Notes (Markdown + LaTeX), Photos, Python. Mount it with
+// key={exercise.id} so switching exercise saves the old one and starts fresh.
+
+import type { EditorView } from "@codemirror/view";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+
+import { api, type Answer, type Course, type Exercise } from "../api";
+import { CodeEditor } from "./CodeEditor";
+import { MathPreview } from "./MathPreview";
+import { isImage, PhotosPanel } from "./PhotosPanel";
+import { PythonPanel } from "./PythonPanel";
+import { SymbolBar } from "./SymbolBar";
+import { useAnswerDraft, type SaveState } from "./useAnswerDraft";
+import type { usePython } from "./usePython";
+
+type Tab = "notes" | "photos" | "python";
+
+const tabKey = (course: Course) => `studybuddy:tab:${course.code}`;
+
+function rememberedTab(course: Course): Tab | null {
+  try {
+    return (localStorage.getItem(tabKey(course)) as Tab | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+interface Props {
+  exercise: Exercise;
+  course: Course;
+  sheetId: number;
+  slug: string;
+  py: ReturnType<typeof usePython>;
+}
+
+export function ExerciseWork({ exercise, course, sheetId, slug, py }: Props) {
+  const queryClient = useQueryClient();
+  const hasPython = course.editors.includes("python");
+
+  const onSaved = (answer: Answer) => {
+    queryClient.setQueryData(["answer", exercise.id], answer);
+    void queryClient.invalidateQueries({ queryKey: ["answer-summary", sheetId] });
+    if (answer.exercise_status !== exercise.status) refreshProgress();
+  };
+  const refreshProgress = () => {
+    void queryClient.invalidateQueries({ queryKey: ["sheet", sheetId] });
+    void queryClient.invalidateQueries({ queryKey: ["sheets", course.id] });
+    void queryClient.invalidateQueries({ queryKey: ["progress", slug] });
+  };
+  const { answer, error, draft, update, saveState } = useAnswerDraft(exercise.id, onSaved);
+
+  // Which tab to open: where your work already is, else the last tab you used in this course,
+  // else photos for math courses and Python for programming.
+  const [tab, setTab] = useState<Tab | null>(null);
+  useEffect(() => {
+    if (tab !== null || !answer) return;
+    const initial: Tab =
+      answer.notes_md.trim() ? "notes"
+      : answer.photos.length ? "photos"
+      : answer.code.trim() ? "python"
+      : rememberedTab(course) ?? (hasPython ? "python" : "photos");
+    setTab(initial === "python" && !hasPython && !answer.code.trim() ? "photos" : initial);
+  }, [answer, tab, course, hasPython]);
+
+  const choose = (t: Tab) => {
+    setTab(t);
+    try {
+      localStorage.setItem(tabKey(course), t);
+    } catch {
+      // private mode: just don't remember
+    }
+  };
+
+  // Photos: paste anywhere (⌘V with an image on the clipboard) or drop onto the answer area.
+  const [uploading, setUploading] = useState(0);
+  const upload = async (files: File[]) => {
+    const images = files.filter(isImage);
+    if (!images.length) return;
+    choose("photos");
+    setUploading((n) => n + images.length);
+    for (const file of images) {
+      try {
+        await api.uploadPhoto(exercise.id, file);
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: ["answer", exercise.id] });
+    void queryClient.invalidateQueries({ queryKey: ["answer-summary", sheetId] });
+    refreshProgress();
+  };
+  const uploadRef = useRef(upload);
+  uploadRef.current = upload;
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files ?? []).filter(isImage);
+      if (files.length) {
+        e.preventDefault();
+        void uploadRef.current(files);
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
+  const onDrop = (e: DragEvent) => {
+    const files = Array.from(e.dataTransfer.files);
+    if (files.some(isImage)) {
+      e.preventDefault();
+      e.stopPropagation(); // don't let the PDF upload dialog take it
+      void upload(files);
+    }
+  };
+
+  const notesEditor = useRef<EditorView | null>(null);
+
+  if (error) return <p className="text-sm text-rose-600">{error.message}</p>;
+  if (!answer || !draft || !tab) return <p className="text-sm text-zinc-500">Loading…</p>;
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "notes", label: "Notes" },
+    { id: "photos", label: `Photos${answer.photos.length ? ` (${answer.photos.length})` : ""}` },
+    ...(hasPython || draft.code.trim() ? [{ id: "python" as Tab, label: "Python" }] : []),
+  ];
+
+  return (
+    <div onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()} onDrop={onDrop} className="space-y-3">
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800">
+        <div role="tablist" className="flex gap-1">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => choose(t.id)}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm ${
+                tab === t.id
+                  ? "border-zinc-900 font-medium text-zinc-900 dark:border-white dark:text-white"
+                  : "border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <SaveIndicator state={saveState} />
+      </div>
+
+      {tab === "notes" && (
+        <div className="space-y-3">
+          <SymbolBar editor={notesEditor} />
+          <CodeEditor
+            language="markdown"
+            value={draft.notes_md}
+            onChange={(v) => update({ notes_md: v })}
+            viewRef={notesEditor}
+            placeholder="Write your answer. Math: $x^2$ inline; for display math put $$ on its own line above and below."
+          />
+          <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+            <MathPreview markdown={draft.notes_md} />
+          </div>
+        </div>
+      )}
+
+      {tab === "photos" && (
+        <PhotosPanel
+          exerciseId={exercise.id}
+          photos={answer.photos}
+          uploading={uploading}
+          onUpload={(files) => void upload(files)}
+          onChanged={() => {
+            void queryClient.invalidateQueries({ queryKey: ["answer", exercise.id] });
+            void queryClient.invalidateQueries({ queryKey: ["answer-summary", sheetId] });
+          }}
+        />
+      )}
+
+      {tab === "python" && (
+        <PythonPanel
+          py={py}
+          editorKey={exercise.id}
+          code={draft.code}
+          savedOutput={draft.code_output}
+          onCodeChange={(code) => update({ code })}
+          onRan={(output) => update({ code_output: output }, true)}
+        />
+      )}
+    </div>
+  );
+}
+
+function SaveIndicator({ state }: { state: SaveState }) {
+  const text = { idle: "", saving: "Saving…", saved: "Saved", error: "Not saved, will retry" }[state];
+  return (
+    <span className={`text-xs ${state === "error" ? "text-rose-600 dark:text-rose-400" : "text-zinc-400"}`} aria-live="polite">
+      {text}
+    </span>
+  );
+}

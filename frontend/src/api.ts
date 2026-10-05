@@ -1,0 +1,308 @@
+// Typed client for the FastAPI backend. Types mirror backend/studybuddy/schemas.py.
+
+export type Phase = "upcoming" | "teaching" | "break" | "exams" | "finished";
+export type WeekKind = "teaching" | "break" | "exam";
+export type MaterialKind = "lecture" | "sheet" | "solution" | "assignment" | "past_exam" | "reading" | "other";
+
+export interface Week {
+  start: string; // Monday, YYYY-MM-DD
+  iso_year: number;
+  iso_week: number;
+  teaching_no: number | null;
+  kind: WeekKind;
+}
+
+export interface Course {
+  id: number;
+  code: string;
+  name: string;
+  ects: number;
+  language: string;
+  color: string;
+  editors: string[];
+  exam_format: string;
+  aliases: string[];
+}
+
+export interface SemesterSummary {
+  id: number;
+  slug: string;
+  name: string;
+  start_date: string;
+  teaching_end_date: string;
+  end_date: string;
+  phase: Phase;
+  is_current: boolean;
+}
+
+export interface SemesterDetail extends SemesterSummary {
+  today: string;
+  break_weeks: string[];
+  weeks: Week[]; // teaching, break and exam-period weeks
+  current_week: Week | null;
+  teaching_weeks_total: number;
+  courses: Course[];
+}
+
+export interface Material {
+  id: number;
+  course_id: number;
+  sheet_id: number | null; // set for exercise sheets and assignments
+  week_start: string;
+  kind: MaterialKind;
+  title: string;
+  original_filename: string;
+  page_count: number;
+  size_bytes: number;
+  created_at: string;
+}
+
+export interface Guess {
+  course_id: number | null;
+  course_reason: string | null;
+  week_start: string | null;
+  week_reason: string | null;
+  kind: MaterialKind;
+  kind_reason: string;
+  title: string;
+}
+
+export interface Duplicate {
+  material_id: number;
+  semester_slug: string;
+  course_code: string;
+  title: string;
+  week_start: string;
+}
+
+export interface UploadAnalysis {
+  upload_id: string;
+  filename: string;
+  size_bytes: number;
+  page_count: number;
+  duplicates: Duplicate[];
+  guess: Guess;
+}
+
+export interface MaterialCreate {
+  upload_id: string;
+  filename: string;
+  course_id: number;
+  week_start: string;
+  kind: MaterialKind;
+  title: string;
+}
+
+export type MaterialUpdate = Partial<Pick<Material, "course_id" | "week_start" | "kind" | "title">>;
+
+export type SheetKind = "exercise" | "graded";
+export type Status = "not_started" | "in_progress" | "done" | "skipped";
+export type Confidence = "solo" | "hints" | "solution";
+export type Effort = "S" | "M" | "L";
+export type AiPolicy = "full" | "hints_only" | "no_ai";
+export type ProgressState = "behind" | "on_track" | "ahead" | "no_sheets";
+
+export interface Exercise {
+  id: number;
+  label: string;
+  effort: Effort;
+  optional: boolean;
+  status: Status;
+  confidence: Confidence | null;
+}
+
+export interface Sheet {
+  id: number;
+  course_id: number;
+  material_id: number | null;
+  week_start: string;
+  title: string;
+  kind: SheetKind;
+  status: Status; // used while not split into exercises; for graded: done = handed in
+  confidence: Confidence | null;
+  due_at: string | null; // local time, "2026-10-09T23:59:00"
+  weight_pct: number | null;
+  ai_policy: AiPolicy;
+  exercises: Exercise[];
+}
+
+export interface SheetCreate {
+  course_id: number;
+  title: string;
+  kind: SheetKind;
+  week_start?: string;
+  due_at?: string;
+  weight_pct?: number | null;
+  ai_policy?: AiPolicy;
+}
+
+export type SheetUpdate = Partial<
+  Pick<Sheet, "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy">
+>;
+export type ExerciseUpdate = Partial<Pick<Exercise, "label" | "effort" | "optional" | "status" | "confidence">>;
+
+export interface ParsedExercise {
+  label: string;
+  optional: boolean;
+  effort: Effort;
+}
+
+export interface CourseProgress {
+  course_id: number;
+  state: ProgressState;
+  expected_effort: number;
+  done_effort: number;
+  behind_effort: number;
+  weeks_behind: number | null;
+  sheets_behind: number;
+  current_total: number;
+  current_done: number;
+  unsplit_sheets: number;
+}
+
+export interface Deadline {
+  sheet_id: number;
+  course_id: number;
+  material_id: number | null;
+  title: string;
+  due_at: string;
+  weight_pct: number | null;
+  status: Status;
+  exercises_total: number;
+  exercises_done: number;
+}
+
+export interface Photo {
+  id: number;
+  url: string;
+  width: number;
+  height: number;
+  created_at: string;
+}
+
+export interface Answer {
+  exercise_id: number;
+  exercise_status: Status;
+  notes_md: string;
+  code: string;
+  code_language: string;
+  code_output: string;
+  updated_at: string | null;
+  photos: Photo[];
+  revision_count: number;
+}
+
+export type AnswerUpdate = Partial<Pick<Answer, "notes_md" | "code" | "code_language" | "code_output">>;
+
+export interface AnswerSummary {
+  exercise_id: number;
+  notes: boolean;
+  code: boolean;
+  photos: number;
+}
+
+export interface Revision {
+  id: number;
+  notes_md: string;
+  code: string;
+  created_at: string;
+}
+
+export interface Progress {
+  today: string;
+  current_week_start: string;
+  overall_state: ProgressState;
+  overall_weeks_behind: number | null;
+  courses: CourseProgress[];
+  deadlines: Deadline[];
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+// Time travel for testing: open the app with ?today=2026-10-14 to pretend it's that date.
+const todayOverride = new URLSearchParams(window.location.search).get("today");
+
+function apiUrl(path: string): string {
+  const url = new URL(`/api${path}`, window.location.origin);
+  if (todayOverride) url.searchParams.set("today", todayOverride);
+  return url.toString();
+}
+
+function errorMessage(detail: unknown, fallback: string): string {
+  if (typeof detail === "string") return detail;
+  // FastAPI validation errors: [{ msg: "..." }, ...]
+  if (Array.isArray(detail)) return detail.map((d) => d?.msg ?? String(d)).join("; ");
+  return fallback;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path), init);
+  } catch {
+    throw new ApiError(0, "Can't reach the backend. Is `make dev` running?");
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new ApiError(res.status, errorMessage(body?.detail, res.statusText));
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+const json = (method: string, body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export const api = {
+  semesters: () => request<SemesterSummary[]>("/semesters"),
+  currentSemester: () => request<SemesterDetail>("/semesters/current"),
+  semester: (slug: string) => request<SemesterDetail>(`/semesters/${slug}`),
+
+  materials: (slug: string) => request<Material[]>(`/semesters/${slug}/materials`),
+  upload: (slug: string, file: File, contextCourseId?: number, folder?: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (contextCourseId !== undefined) form.append("course_id", String(contextCourseId));
+    if (folder) form.append("source_path", folder); // folder inside a zip: a clue for guessing
+    return request<UploadAnalysis>(`/semesters/${slug}/uploads`, { method: "POST", body: form });
+  },
+  createMaterial: (body: MaterialCreate) => request<Material>("/materials", json("POST", body)),
+  updateMaterial: (id: number, patch: MaterialUpdate) => request<Material>(`/materials/${id}`, json("PATCH", patch)),
+  deleteMaterial: (id: number) => request<void>(`/materials/${id}`, { method: "DELETE" }),
+
+  progress: (slug: string) => request<Progress>(`/semesters/${slug}/progress`),
+  sheets: (courseId: number) => request<Sheet[]>(`/courses/${courseId}/sheets`),
+  createSheet: (body: SheetCreate) => request<Sheet>("/sheets", json("POST", body)),
+  updateSheet: (id: number, patch: SheetUpdate) => request<Sheet>(`/sheets/${id}`, json("PATCH", patch)),
+  deleteSheet: (id: number) => request<void>(`/sheets/${id}`, { method: "DELETE" }),
+  completeSheet: (id: number, status: "done" | "not_started", confidence?: Confidence) =>
+    request<Sheet>(`/sheets/${id}/complete`, json("POST", { status, confidence })),
+  parseSpec: (spec: string) => request<ParsedExercise[]>("/exercise-spec/parse", json("POST", { spec })),
+  addExercises: (sheetId: number, spec: string) => request<Sheet>(`/sheets/${sheetId}/exercises`, json("POST", { spec })),
+  updateExercise: (id: number, patch: ExerciseUpdate) => request<Exercise>(`/exercises/${id}`, json("PATCH", patch)),
+  deleteExercise: (id: number) => request<void>(`/exercises/${id}`, { method: "DELETE" }),
+
+  sheet: (id: number) => request<Sheet>(`/sheets/${id}`),
+  answerSummary: (sheetId: number) => request<AnswerSummary[]>(`/sheets/${sheetId}/answer-summary`),
+  answer: (exerciseId: number) => request<Answer>(`/exercises/${exerciseId}/answer`),
+  saveAnswer: (exerciseId: number, patch: AnswerUpdate, keepalive = false) =>
+    request<Answer>(`/exercises/${exerciseId}/answer`, { ...json("PUT", patch), keepalive }),
+  revisions: (exerciseId: number) => request<Revision[]>(`/exercises/${exerciseId}/revisions`),
+  uploadPhoto: (exerciseId: number, file: File | Blob, name = "photo") => {
+    const form = new FormData();
+    form.append("file", file, file instanceof File ? file.name : name);
+    return request<Photo>(`/exercises/${exerciseId}/photos`, { method: "POST", body: form });
+  },
+  deletePhoto: (id: number) => request<void>(`/photos/${id}`, { method: "DELETE" }),
+};
+
+export const materialFileUrl = (id: number) => `/api/materials/${id}/file`;

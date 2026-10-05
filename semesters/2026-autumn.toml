@@ -1,0 +1,51 @@
+# Semester definition. After editing, re-run:  make import-semester FILE=semesters/2026-autumn.toml
+# Next semester: copy this file (e.g. 2027-spring.toml), change dates and courses, import it.
+# Dates are plain YYYY-MM-DD. Weeks are identified by their Monday.
+
+slug = "2026-autumn"
+name = "Autumn 2026"
+start_date = 2026-08-31          # Monday of the first teaching week (week 36)
+teaching_end_date = 2026-12-11   # last teaching day (week 50)
+end_date = 2027-01-31            # end of the exam period
+break_weeks = [2026-10-12]       # Mondays of weeks without teaching (week 42, fall break)
+
+[[courses]]
+code = "DS820"
+name = "Discrete Methods for Data Science"
+ects = 10
+language = "da"
+color = "#6366f1"
+editors = ["math"]
+exam_format = "Multiple choice"
+# Other names in PDFs that identify the course (used to guess the course of uploads)
+aliases = ["Discrete Methods", "Diskrete Metoder", "DM549", "Discrete Mathematics", "Teresa Anna Steiner"]
+
+[[courses]]
+code = "DS827"
+name = "Linear Algebra for Data Science"
+ects = 5
+language = "da/en"
+color = "#10b981"
+editors = ["math", "python"]
+exam_format = "Graded home assignments (30%) + multiple choice (70%)"
+aliases = ["Linear Algebra", "Lineær Algebra", "NW1", "LAWA", "Nicholson", "Nicklas S. Andersen"]
+
+[[courses]]
+code = "DS830"
+name = "Introduction to Programming"
+ects = 10
+language = "en"
+color = "#f59e0b"
+editors = ["python"]
+exam_format = "Group project + oral exam"
+aliases = ["Introduction to Programming", "DM857", "Programmering"]
+
+[[courses]]
+code = "DS803"
+name = "Statistics for Data Science"
+ects = 5
+language = "en"
+color = "#f43f5e"
+editors = ["math", "r"]
+exam_format = "Portfolio: quizzes, e-tests, graded home assignments"
+aliases = ["Statistics for Data Science", "OpenIntro", "Rundel", "Statistik"]
