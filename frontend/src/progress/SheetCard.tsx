@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
@@ -26,6 +26,7 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
   const [splitting, setSplitting] = useState(false);
   const [editingDeadline, setEditingDeadline] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pickingBook, setPickingBook] = useState(false);
   const { done, total } = sheetCounts(sheet);
   const courseId = sheet.course_id;
   const complete = useProgressMutation(slug, courseId, (status: "done" | "not_started") => api.completeSheet(sheet.id, status));
@@ -77,6 +78,7 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
               split && { label: "Mark all done", onClick: () => complete.mutate("done") },
               split && { label: "Reset all", onClick: () => complete.mutate("not_started") },
               { label: split ? "Add more exercises" : "Split into exercises", onClick: () => setSplitting(true) },
+              split && { label: sheet.book_id ? "Textbook…" : "Exercises are from a textbook…", onClick: () => setPickingBook(true) },
               graded
                 ? { label: "Edit deadline", onClick: () => setEditingDeadline(true) }
                 : { label: "Make it a graded item…", onClick: () => setEditingDeadline(true) },
@@ -93,7 +95,7 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
         {sheet.exercises.map((e) => (
-          <ExerciseChip key={e.id} exercise={e} slug={slug} courseId={courseId} sheetId={sheet.id} />
+          <ExerciseChip key={e.id} exercise={e} slug={slug} courseId={courseId} sheetId={sheet.id} hasBook={sheet.book_id !== null} />
         ))}
         {split && !splitting && (
           <button
@@ -136,6 +138,7 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
       </div>
 
       {splitting && <SplitInput sheet={sheet} slug={slug} onClose={() => setSplitting(false)} />}
+      {pickingBook && <BookPicker sheet={sheet} slug={slug} onClose={() => setPickingBook(false)} />}
       {editingDeadline && <DeadlineForm sheet={sheet} slug={slug} onClose={() => setEditingDeadline(false)} />}
       {error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error.message}</p>}
     </article>
@@ -265,6 +268,49 @@ function DeadlineForm({ sheet, slug, onClose }: { sheet: Sheet; slug: string; on
       </div>
       {save.error && <p className="text-sm text-rose-600 sm:col-span-4">{save.error.message}</p>}
     </form>
+  );
+}
+
+/** Which textbook the sheet's exercises come from ("1.1.13aceg" = Rosen §1.1 ex. 13), so the
+ * workspace can show each one cut out of the book. */
+function BookPicker({ sheet, slug, onClose }: { sheet: Sheet; slug: string; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const { data: materials } = useQuery({ queryKey: ["materials", slug], queryFn: () => api.materials(slug) });
+  const books = (materials ?? []).filter((m) => m.course_id === sheet.course_id && m.kind === "reading");
+  const save = useMutation({
+    mutationFn: (bookId: number | null) => api.updateSheet(sheet.id, { book_id: bookId }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["sheets", sheet.course_id] }),
+        queryClient.invalidateQueries({ queryKey: ["sheet", sheet.id] }),
+        queryClient.invalidateQueries({ queryKey: ["book-exercise"] }),
+      ]);
+      onClose();
+    },
+  });
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <span className="text-zinc-500">Exercises are from:</span>
+      <select
+        autoFocus
+        aria-label="Textbook"
+        value={sheet.book_id ?? ""}
+        onChange={(e) => save.mutate(e.target.value ? Number(e.target.value) : null)}
+        className="min-w-0 rounded-md border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
+      >
+        <option value="">The sheet itself (no textbook)</option>
+        {books.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.title}
+          </option>
+        ))}
+      </select>
+      {books.length === 0 && <span className="text-xs text-zinc-500">No readings for this course in the library yet.</span>}
+      <button onClick={onClose} className="px-2 text-zinc-500">
+        Cancel
+      </button>
+      {save.error && <span className="w-full text-rose-600">{save.error.message}</span>}
+    </div>
   );
 }
 

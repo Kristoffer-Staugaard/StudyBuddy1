@@ -8,6 +8,7 @@ import { PdfViewer } from "../components/PdfViewer";
 import { ErrorState, Loading } from "../components/States";
 import { KIND_LABEL, weekLabel } from "../labels";
 import { SplitInput } from "../progress/SheetCard";
+import { BookPanel } from "../workspace/BookExercise";
 import { ExerciseWork } from "../workspace/ExerciseWork";
 import { usePython } from "../workspace/usePython";
 
@@ -92,6 +93,7 @@ export function WorkspacePage() {
             <>
               <ExercisePicker exercises={exercises} current={current} worked={worked} onSelect={select} />
               <StatusBar exercise={current} slug={slug!} courseId={course.id} sheetId={s.id} />
+              {s.book_id && <BookPanel exerciseId={current.id} slug={slug!} />}
               <ExerciseWork key={current.id} exercise={current} course={course} sheetId={s.id} slug={slug!} py={py} />
               <div className="flex justify-between border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800">
                 <button

@@ -123,6 +123,7 @@ export interface Sheet {
   due_at: string | null; // local time, "2026-10-09T23:59:00"
   weight_pct: number | null;
   ai_policy: AiPolicy;
+  book_id: number | null; // the textbook its exercises come from ("1.1.13aceg" = Rosen §1.1 ex. 13)
   exercises: Exercise[];
 }
 
@@ -137,7 +138,7 @@ export interface SheetCreate {
 }
 
 export type SheetUpdate = Partial<
-  Pick<Sheet, "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy">
+  Pick<Sheet, "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy" | "book_id">
 >;
 export type ExerciseUpdate = Partial<Pick<Exercise, "label" | "effort" | "optional" | "status" | "confidence">>;
 
@@ -216,6 +217,22 @@ export interface SearchHit {
   week_start: string;
   page: number;
   snippet: string; // matched words wrapped in **…**
+}
+
+/** A sheet exercise that lives in the textbook, cut out of the book's page. */
+export interface BookExercise {
+  applies: boolean; // false: not a book exercise ("C2", or no textbook on the sheet)
+  found: boolean;
+  material_id: number | null; // the book
+  book_title: string;
+  number: string; // where it is in your copy: "2.1.7"
+  parts: string; // "aceg"; "" = the whole exercise
+  starred: boolean; // marked difficult in the book
+  title: string | null; // OpenIntro exercises have one
+  note: string | null; // edition or typo note
+  message: string | null; // why it wasn't found
+  page: number | null;
+  images: string[]; // URLs, in reading order
 }
 
 export interface InboxPdf {
@@ -396,6 +413,7 @@ export const api = {
   timetable: (slug: string, week: string) => request<Timetable>(`/semesters/${slug}/timetable?week=${week}`),
   syncTimetable: () => request<TimetableStatus>("/timetable/sync", { method: "POST" }),
   nextClass: (courseId: number) => request<ClassSession | null>(`/courses/${courseId}/next-class`),
+  exerciseInBook: (exerciseId: number) => request<BookExercise>(`/exercises/${exerciseId}/book`),
 };
 
 export const materialFileUrl = (id: number) => `/api/materials/${id}/file`;

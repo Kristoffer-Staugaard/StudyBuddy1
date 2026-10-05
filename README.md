@@ -21,6 +21,8 @@ Open http://localhost:5173. `make help` lists every command.
 
 **Working on exercises:** click *Work on this* on a sheet (or *Open in workspace* on an exercise). The sheet's PDF is on the left (switch to any of the course's PDFs, e.g. the textbook); on the right you answer each exercise as Notes (Markdown + LaTeX with live preview and a symbol bar), Photos (drop, paste ⌘V, or pick; iPhone HEIC works) or Python (runs in the browser via Pyodide, loaded from cdn.jsdelivr.net the first time; numpy/matplotlib/sympy load automatically; `input()` reads from *Program input*). Everything autosaves; starting work marks an exercise *in progress*, and marking it done keeps a snapshot of the answer.
 
+**Textbook exercises:** when a sheet only points at the book ("Section 1.1: Exercise 13 a, c, e, g", labelled `1.1.13aceg`), the workspace shows each exercise cut out of the textbook's page (*From the book*, with the parts to do and a link to the page), and an exercise's menu on the course page has *Show in book*. StudyBuddy links a sheet to its textbook when you split it, if the sheet cites the book; change it in the sheet's ⋯ menu → *Textbook…*. Labels like `2.1.11 (v8:7)` (exercise 7 in your edition) and `4.2 (sheet: 4.6)` (a typo on the sheet) are understood.
+
 **Search:** the Library's search box finds pages in all your PDFs (handwritten pages have no text and can't be found).
 
 **AI tutor (Claude Desktop, uses your Claude plan, no API key):** run `make mcp-install` once, then quit and reopen Claude Desktop. In any chat Claude can now use StudyBuddy's tools: see where you stand, read your sheets, slides and textbook pages (handwritten pages as images), search the material, read your saved answers and photos, mark exercises done and split new sheets. Start from the "+" menu → StudyBuddy prompts (*Study session*, *Help with an exercise*, *Check my work*), or just ask. Graded items marked *hints only* / *no AI* are enforced in what the tools return. Links point at http://localhost:5173 (set `STUDYBUDDY_APP_URL` in `.env` if you use `make start`).
@@ -45,7 +47,8 @@ backend/studybuddy/   FastAPI app (Python)
   answers.py          your answers: autosaved notes/code, photos, earlier versions
   pages.py            full-text search over every PDF page (SQLite FTS5)
   mcp_server.py       the tutor's tools for Claude Desktop (MCP)
-  books.py            find textbook sections/exercises (PDF table of contents, or chapter-numbered exercises)
+  books.py            find textbook sections/exercises (PDF table of contents, or chapter-numbered exercises) and cut them out of the page
+  book_exercises.py   sheet exercises that live in the textbook: labels → book pages → images
   images.py           photos → upright JPEG ≤ 2000 px (HEIC supported)
   progress.py         how far behind you are (pure functions, unit-tested)
   exercise_spec.py    quick entry parser: "1-6, 7a-c, (8)"

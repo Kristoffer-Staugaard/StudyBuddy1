@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
 import { api, type Confidence, type Effort, type Exercise, type ExerciseUpdate } from "../api";
+import { BookDialog } from "../workspace/BookExercise";
 import { useProgressMutation } from "./sheetLogic";
 
 const CHIP: Record<string, string> = {
@@ -30,10 +31,11 @@ function chipKey(e: Exercise): string {
   return e.status === "done" ? `done_${e.confidence ?? "solo"}` : e.status;
 }
 
-export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId: number; sheetId: number }) {
+export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId: number; sheetId: number; hasBook?: boolean }) {
   const { exercise: e } = props;
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [showBook, setShowBook] = useState(false);
   const wrapper = useRef<HTMLDivElement>(null);
   const update = useProgressMutation(props.slug, props.courseId, (patch: ExerciseUpdate) => api.updateExercise(e.id, patch));
   const remove = useProgressMutation(props.slug, props.courseId, () => api.deleteExercise(e.id));
@@ -136,6 +138,17 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
             Optional (doesn't count)
             <input type="checkbox" checked={e.optional} onChange={(ev) => set({ optional: ev.target.checked }, false)} />
           </label>
+          {props.hasBook && (
+            <button
+              onClick={() => {
+                setOpen(false);
+                setShowBook(true);
+              }}
+              className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            >
+              Show in book
+            </button>
+          )}
           <button
             onClick={() => navigate(`/s/${props.slug}/w/${props.sheetId}?e=${e.id}`)}
             className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
@@ -153,6 +166,7 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
           </button>
         </div>
       )}
+      {showBook && <BookDialog exerciseId={e.id} slug={props.slug} label={e.label} onClose={() => setShowBook(false)} />}
     </div>
   );
 }

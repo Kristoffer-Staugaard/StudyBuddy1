@@ -24,7 +24,7 @@ from mcp_types import ToolAnnotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from studybuddy import books, inbox, pages, sheets, storage, timetable
+from studybuddy import book_exercises, books, inbox, pages, sheets, storage, timetable
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 from studybuddy.models import Course, Exercise, Material, Semester, Sheet
@@ -273,9 +273,15 @@ def get_sheet(sheet_id: int) -> str:
             lines.append("No PDF for this sheet.")
         if s.exercises:
             lines.append("Exercises (labels like 1.1.13aceg = textbook section 1.1, exercise 13, parts a, c, e, g):")
+            if s.book:
+                lines.append(f"They're from the textbook “{s.book.title}” (material {s.book.id}); pages below.")
             for e in s.exercises:
                 extra = " (optional)" if e.optional else ""
+                ref = book_exercises.locate(e) if s.book else {}
+                if ref.get("found"):
+                    extra += f" · book {ref['number']}, p. {ref['page']}"
                 lines.append(f"- {e.label} (exercise {e.id}): {_status(e.status, e.confidence)}{extra}")
+            db.commit()  # keep the looked-up book locations
         else:
             lines.append(f"Not split into exercises (status: {_status(s.status, s.confidence)}).")
         nearby = [

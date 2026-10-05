@@ -84,7 +84,9 @@ class Material(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
     course: Mapped[Course] = relationship(back_populates="materials")
-    sheet: Mapped["Sheet | None"] = relationship(back_populates="material", cascade="all, delete-orphan")
+    sheet: Mapped["Sheet | None"] = relationship(
+        back_populates="material", cascade="all, delete-orphan", foreign_keys="Sheet.material_id"
+    )
 
     @property
     def sheet_id(self) -> int | None:
@@ -114,10 +116,14 @@ class Sheet(Base):
     due_at: Mapped[datetime | None]  # graded only; local time
     weight_pct: Mapped[float | None]  # share of the course grade, graded only
     ai_policy: Mapped[str] = mapped_column(String(16), default="full")  # AiPolicy, used by the tutor
+    # The textbook its exercises come from ("1.1.13aceg" = Rosen §1.1 exercise 13), shown in the
+    # workspace cut out of the book. None: the exercises are on the sheet itself.
+    book_id: Mapped[int | None] = mapped_column(ForeignKey("material.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
     course: Mapped[Course] = relationship()
-    material: Mapped[Material | None] = relationship(back_populates="sheet")
+    material: Mapped[Material | None] = relationship(back_populates="sheet", foreign_keys=[material_id])
+    book: Mapped[Material | None] = relationship(foreign_keys=[book_id])
     exercises: Mapped[list["Exercise"]] = relationship(
         back_populates="sheet", cascade="all, delete-orphan", order_by="Exercise.sort"
     )
@@ -135,6 +141,8 @@ class Exercise(Base):
     status: Mapped[str] = mapped_column(String(16), default="not_started")  # Status
     confidence: Mapped[str | None] = mapped_column(String(16))  # Confidence
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    # Where it is in the sheet's textbook, once looked up (see studybuddy.book_exercises).
+    book_ref: Mapped[dict | None] = mapped_column(JSON)
 
     sheet: Mapped[Sheet] = relationship(back_populates="exercises")
     answer: Mapped["Answer | None"] = relationship(back_populates="exercise", cascade="all, delete-orphan")

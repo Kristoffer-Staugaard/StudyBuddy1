@@ -151,6 +151,7 @@ class SheetOut(BaseModel):
     due_at: datetime | None
     weight_pct: float | None
     ai_policy: AiPolicy
+    book_id: int | None  # the textbook its exercises come from
     exercises: list[ExerciseOut]
 
 
@@ -175,6 +176,7 @@ class SheetUpdate(BaseModel):
     due_at: datetime | None = None
     weight_pct: float | None = Field(default=None, ge=0, le=100)
     ai_policy: AiPolicy | None = None
+    book_id: int | None = None  # a reading of the same course; null: exercises are on the sheet
 
 
 class SheetComplete(BaseModel):
@@ -378,3 +380,21 @@ class TimetableStatus(BaseModel):
 class TimetableOut(TimetableStatus):
     week_start: date
     sessions: list[ClassSessionOut]
+
+
+# --- Textbook exercises ----------------------------------------------------------------------
+
+
+class BookExerciseOut(BaseModel):
+    applies: bool  # false: not a book exercise (no textbook on the sheet, or a label like "C2")
+    found: bool = False
+    material_id: int | None = None  # the book
+    book_title: str = ""
+    number: str = ""  # where it is in the user's copy: "2.1.7"
+    parts: str = ""  # "aceg"; "" = the whole exercise
+    starred: bool = False  # marked difficult in the book
+    title: str | None = None  # OpenIntro exercises have one ("Socks in a drawer")
+    note: str | None = None  # edition or typo note
+    message: str | None = None  # why it wasn't found
+    page: int | None = None  # to open the book at
+    images: list[str] = []  # the exercise cut out of the page, in reading order

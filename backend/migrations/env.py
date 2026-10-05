@@ -20,6 +20,12 @@ def include_name(name, type_, parent_names) -> bool:
 
 def run_migrations_online() -> None:
     with engine.connect() as connection:
+        # Batch mode rebuilds a table by copying it and dropping the old one. With foreign keys
+        # on, dropping the old table would cascade-delete every row that points to it (rebuilding
+        # `sheet` once wiped all exercises and answers). So: off while migrating, then check that
+        # every reference still points somewhere. (The pragma only works outside a transaction.)
+        connection.exec_driver_sql("PRAGMA foreign_keys=OFF")
+        connection.commit()
         # render_as_batch: SQLite can't ALTER most column properties, so Alembic
         # rebuilds the table instead ("batch mode").
         context.configure(
@@ -27,6 +33,10 @@ def run_migrations_online() -> None:
         )
         with context.begin_transaction():
             context.run_migrations()
+            broken = connection.exec_driver_sql("PRAGMA foreign_key_check").fetchall()
+            if broken:
+                raise RuntimeError(f"Migration left broken references, rolled back: {broken[:5]}")
+        connection.exec_driver_sql("PRAGMA foreign_keys=ON")
 
 
 run_migrations_online()

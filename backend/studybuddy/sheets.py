@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from studybuddy import book_exercises
 from studybuddy.common import check_week, get_or_404, get_semester
 from studybuddy.db import get_session
 from studybuddy.exercise_spec import SpecError, parse_exercise_spec
@@ -146,6 +147,11 @@ def update_sheet(sheet_id: int, body: SheetUpdate, db: Session = Depends(get_ses
         sheet.weight_pct = body.weight_pct
     if body.ai_policy:
         sheet.ai_policy = body.ai_policy
+    if "book_id" in fields:
+        book = get_or_404(db, Material, body.book_id) if body.book_id is not None else None
+        if book is not None and book.course_id != sheet.course_id:
+            raise HTTPException(422, f"“{book.title}” belongs to another course.")
+        sheet.book = book  # the relationship, not just the id, so sheet.book is current right away
     if body.status:
         # For exercise sheets the sheet's own status only matters until it's split into exercises;
         # for graded items it means "handed in".
@@ -213,6 +219,8 @@ def add_exercises(sheet_id: int, body: ExerciseSpecIn, db: Session = Depends(get
                 status=inherited, confidence=sheet.confidence if inherited == "done" else None,
             )
         )
+    if first_split and sheet.book_id is None:
+        sheet.book = book_exercises.guess_book(db, sheet)  # "1.1.13aceg" on a sheet citing Rosen §1.1
     db.commit()
     return sheet
 
