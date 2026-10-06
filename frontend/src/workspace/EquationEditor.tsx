@@ -1,11 +1,14 @@
 // Build an equation visually (MathLive), like an equation editor in Word: typing x^2 raises the
 // 2, "/" makes a fraction, arrow keys move between the boxes, and buttons insert symbols,
 // fractions and matrices. Stored as LaTeX in the notes, but you never see or type it.
+// Enter starts a new line, for working something out step by step: one box per line, saved
+// together as one equation lined up at the = signs (equationLines.ts).
 // A panel in the answer column like the truth table editor, so the exercise stays in view.
 
 import type { MathfieldElement, Selector } from "mathlive";
 import { useEffect, useRef, useState } from "react";
 
+import { fromLatex, toLatex } from "./equationLines";
 import type { EquationKind } from "./notesMarkdown";
 
 // [label, LaTeX to insert, description]. In the LaTeX, #0 is the selection (or an empty box)
@@ -72,58 +75,158 @@ interface Props {
   onCancel: () => void;
 }
 
-export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: Props) {
+type Mathfield = typeof MathfieldElement;
+type Line = { id: number; latex: string };
+
+const isEmpty = (latex: string) => /^(\s|\\placeholder\{\})*$/.test(latex);
+const lineId = (mf: MathfieldElement) => Number(mf.dataset.line);
+
+function focusAt(mf: MathfieldElement, where: "start" | "end") {
+  // The browser's own focus, which moves the keyboard there at once. MathLive's mf.focus() does
+  // that 60 ms later, so whatever was typed straight after Enter still went into the old line.
+  HTMLElement.prototype.focus.call(mf);
+  mf.position = where === "start" ? 0 : mf.lastOffset;
+}
+
+/** One line's box. Made once when the line appears; `setup` wires it to the panel. */
+function LineField({ Mathfield, id, initial, setup }: { Mathfield: Mathfield; id: number; initial: string; setup: (mf: MathfieldElement) => void }) {
   const host = useRef<HTMLDivElement>(null);
-  const field = useRef<MathfieldElement | null>(null);
-  const [ready, setReady] = useState(false);
-  const [latex, setLatex] = useState(initial.latex);
+  useEffect(() => {
+    const mf = new Mathfield();
+    host.current!.appendChild(mf); // most settings only work once it's on the page
+    mf.mathVirtualKeyboardPolicy = "manual"; // the buttons below instead of the on-screen keyboard
+    mf.menuItems = [];
+    mf.value = initial;
+    mf.dataset.line = String(id);
+    setup(mf);
+    return () => mf.remove();
+    // A line's box lives as long as the line.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <div ref={host} className="min-w-0 flex-1" />;
+}
+
+export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: Props) {
+  const panel = useRef<HTMLElement>(null);
+  const [Mathfield, setMathfield] = useState<Mathfield | null>(null);
+  const nextId = useRef(0);
+  const [lines, setLines] = useState<Line[]>(() => fromLatex(initial.latex).map((latex) => ({ id: nextId.current++, latex })));
   const [kind, setKind] = useState<EquationKind>(initial.kind);
   const [group, setGroup] = useState(0);
+  const active = useRef<MathfieldElement | null>(null); // the line the buttons write into
+  const focusWhenMade = useRef({ id: lines[lines.length - 1].id, where: "end" as "start" | "end" });
 
   // MathLive is big, so it's loaded the first time an equation is opened.
   useEffect(() => {
-    let mf: MathfieldElement | null = null;
     let cancelled = false;
     void (async () => {
       const [{ MathfieldElement }] = await Promise.all([import("mathlive"), import("mathlive/fonts.css")]);
-      if (cancelled || !host.current) return;
+      if (cancelled) return;
       MathfieldElement.fontsDirectory = null; // fonts come from the CSS imported above, not the internet
       MathfieldElement.soundsDirectory = null; // no clicks
-      mf = new MathfieldElement();
-      host.current.appendChild(mf); // most settings only work once it's on the page
-      mf.mathVirtualKeyboardPolicy = "manual"; // the buttons below instead of the on-screen keyboard
-      mf.menuItems = [];
-      mf.value = initial.latex;
-      mf.addEventListener("input", () => setLatex(mf!.value));
-      field.current = mf;
-      setReady(true);
-      mf.focus();
+      setMathfield(() => MathfieldElement); // (a class is a function, which useState would call)
     })();
-    host.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    panel.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     return () => {
       cancelled = true;
-      mf?.remove();
     };
-    // The panel is opened afresh for each equation.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const insert = (template: string) => {
-    field.current?.insert(template, { focus: true, selectionMode: "placeholder", format: "latex" });
-    setLatex(field.current?.value ?? "");
-  };
-  const command = (name: Selector) => {
-    field.current?.executeCommand(name);
-    field.current?.focus();
-    setLatex(field.current?.value ?? "");
+  // The lines' boxes in order, as they are on the page.
+  const boxes = () => [...(panel.current?.querySelectorAll<MathfieldElement>("math-field") ?? [])];
+  const neighbour = (mf: MathfieldElement, step: 1 | -1) => {
+    const all = boxes();
+    return all[all.indexOf(mf) + step] as MathfieldElement | undefined;
   };
 
-  const changed = latex !== initial.latex || kind !== initial.kind;
+  const setLine = (id: number, latex: string) => setLines((ls) => ls.map((l) => (l.id === id ? { ...l, latex } : l)));
+  const addLine = (after: number, latex = "") => {
+    const line = { id: nextId.current++, latex };
+    focusWhenMade.current = { id: line.id, where: latex ? "start" : "end" };
+    setLines((ls) => {
+      const at = ls.findIndex((l) => l.id === after) + 1;
+      return [...ls.slice(0, at), line, ...ls.slice(at)];
+    });
+  };
+  const removeLine = (mf: MathfieldElement) => {
+    const next = neighbour(mf, -1) ?? neighbour(mf, 1);
+    if (next) focusAt(next, "end");
+    setLines((ls) => ls.filter((l) => l.id !== lineId(mf)));
+  };
+
+  // The panel's handling of a line's box, as if the lines were lines of text.
+  const setup = (mf: MathfieldElement) => {
+    const id = lineId(mf);
+    mf.addEventListener("focusin", () => (active.current = mf));
+    mf.addEventListener("input", () => setLine(id, mf.value));
+    mf.addEventListener(
+      "keydown",
+      (e) => {
+        const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey;
+        if (!plain || mf.mode === "latex") return; // Enter also finishes a typed \command
+        if (e.key === "Enter") {
+          // Like in text: what's after the cursor moves down to the new line. Not when the cursor
+          // is inside a fraction or brackets (the halves wouldn't add up to the line).
+          const before = mf.getValue(0, mf.position, "latex");
+          const after = mf.getValue(mf.position, mf.lastOffset, "latex");
+          if (after && before + after === mf.value) {
+            mf.value = before;
+            setLine(id, before);
+            addLine(id, after);
+          } else addLine(id);
+        } else if (e.key === "Backspace" && mf.position === 0 && mf.selectionIsCollapsed) {
+          // Backspace at the start of a line joins it onto the line above.
+          const above = neighbour(mf, -1);
+          if (!above) return;
+          const at = above.lastOffset;
+          if (!isEmpty(mf.value)) {
+            above.value += mf.value;
+            setLine(lineId(above), above.value);
+          }
+          removeLine(mf);
+          above.position = at;
+        } else return;
+        e.preventDefault();
+        e.stopPropagation(); // before MathLive sees it
+      },
+      { capture: true },
+    );
+    // The arrow keys carry on into the next or previous line.
+    mf.addEventListener("move-out", (e) => {
+      const { direction } = e.detail;
+      const forward = direction === "forward" || direction === "downward";
+      const next = neighbour(mf, forward ? 1 : -1);
+      if (!next) return;
+      e.preventDefault();
+      focusAt(next, forward ? "start" : "end");
+    });
+    if (focusWhenMade.current.id === id) focusAt(mf, focusWhenMade.current.where); // (kept: React's dev mode makes each box twice)
+  };
+
+  // The buttons write into the line last clicked or typed in.
+  const target = () => (active.current?.isConnected ? active.current : boxes().pop());
+  const insert = (template: string) => {
+    const mf = target();
+    mf?.insert(template, { focus: true, selectionMode: "placeholder", format: "latex" });
+    if (mf) setLine(lineId(mf), mf.value);
+  };
+  const command = (name: Selector) => {
+    const mf = target();
+    mf?.executeCommand(name);
+    mf?.focus();
+    if (mf) setLine(lineId(mf), mf.value);
+  };
+
+  const latex = toLatex(lines.map((l) => l.latex));
+  const severalLines = latex.startsWith("\\begin{aligned}");
+  const where: EquationKind = severalLines ? "block" : kind; // several lines can't sit in a sentence
+  const changed = latex !== toLatex(fromLatex(initial.latex)) || where !== initial.kind;
   const cancel = () => (!changed || window.confirm("Discard the changes to this equation?")) && onCancel();
-  const empty = latex.trim() === "" || /^(\\placeholder\{\})*$/.test(latex.trim());
+  const empty = lines.every((l) => isEmpty(l.latex));
 
   return (
     <section
+      ref={panel}
       aria-label="Equation"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -140,9 +243,11 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
             <button
               key={k}
               role="radio"
-              aria-checked={kind === k}
+              aria-checked={where === k}
+              disabled={severalLines && k === "inline"}
+              title={severalLines && k === "inline" ? "An equation with several lines goes on its own line" : undefined}
               onClick={() => setKind(k)}
-              className={`rounded-md px-2.5 py-0.5 ${kind === k ? "bg-white shadow-sm dark:bg-zinc-950" : "text-zinc-500"}`}
+              className={`rounded-md px-2.5 py-0.5 disabled:opacity-40 ${where === k ? "bg-white shadow-sm dark:bg-zinc-950" : "text-zinc-500"}`}
             >
               {k === "inline" ? "In the text" : "On its own line"}
             </button>
@@ -151,12 +256,49 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
       </header>
 
       <div className="space-y-3 px-5 py-4">
-        <div ref={host} className="equation-field rounded-lg border border-zinc-300 px-2 py-1 dark:border-zinc-700">
-          {!ready && <p className="py-3 text-sm text-zinc-500">Loading the equation editor…</p>}
+        <div className="space-y-1.5">
+          {!Mathfield ? (
+            <p className="rounded-lg border border-zinc-300 px-3 py-3 text-sm text-zinc-500 dark:border-zinc-700">Loading the equation editor…</p>
+          ) : (
+            lines.map((line) => (
+              <div
+                key={line.id}
+                className="equation-field flex items-center gap-1 rounded-lg border border-zinc-300 px-2 py-1 focus-within:border-violet-400 dark:border-zinc-700 dark:focus-within:border-violet-700"
+              >
+                <LineField Mathfield={Mathfield} id={line.id} initial={line.latex} setup={setup} />
+                {lines.length > 1 && (
+                  <button
+                    type="button"
+                    title="Remove this line"
+                    aria-label="Remove this line"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => removeLine(e.currentTarget.parentElement!.querySelector("math-field")!)}
+                    className="rounded-md px-2 py-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+          {Mathfield && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const mf = target();
+                addLine(mf ? lineId(mf) : lines[lines.length - 1].id);
+              }}
+              className="rounded-md px-2 py-1 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white"
+            >
+              + New line
+            </button>
+          )}
         </div>
         <p className="text-xs text-zinc-500">
           Type as you'd write it: <b>^</b> raises (x^2), <b>_</b> lowers (a_n), <b>/</b> makes a fraction, and the arrow keys
-          move between boxes. Or use the buttons.
+          move between boxes. <b>Enter</b> starts a new line, for working it out step by step; the lines are lined up at their
+          = signs. Or use the buttons.
         </p>
 
         <div>
@@ -183,7 +325,7 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
                 type="button"
                 title={title}
                 aria-label={title}
-                disabled={!ready}
+                disabled={!Mathfield}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => insert(template)}
                 className="min-w-9 rounded-md border border-zinc-200 px-2 py-1 text-sm hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-800"
@@ -198,7 +340,7 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
                   <button
                     key={name}
                     type="button"
-                    disabled={!ready}
+                    disabled={!Mathfield}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => command(name)}
                     className="rounded-md border border-zinc-200 px-2 py-1 text-sm text-zinc-700 hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
@@ -225,7 +367,7 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
             Cancel
           </button>
           <button
-            onClick={() => onSave(latex.trim(), kind)}
+            onClick={() => onSave(latex, where)}
             disabled={empty}
             className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900"
           >

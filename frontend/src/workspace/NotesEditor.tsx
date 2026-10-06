@@ -67,7 +67,11 @@ export function NotesEditor({ markdown, onChange }: Props) {
   const [truthTable, setTruthTable] = useState<{ table: TruthTable; from: number | null; to: number | null } | null>(null);
 
   if (!editor) return null;
-  const atCursor = () => editor.chain().focus(hadFocus.current ? undefined : "end");
+  const atCursor = () => {
+    // Moved first, on its own: the equation commands go by the cursor from before their chain.
+    if (!hadFocus.current) editor.commands.focus("end");
+    return editor.chain().focus();
+  };
 
   const saveEquation = (latex: string, kind: EquationKind) => {
     if (!equation) return;
