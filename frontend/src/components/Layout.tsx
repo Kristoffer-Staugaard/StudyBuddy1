@@ -32,7 +32,7 @@ function Shell() {
 
   return (
     <div className={workspace ? "flex h-dvh flex-col overflow-hidden lg:flex-row" : "min-h-screen lg:flex"}>
-      <header className="sticky top-0 z-20 flex shrink-0 items-center gap-1 border-b border-zinc-800 bg-[#0f131a] px-1.5 py-1 lg:hidden">
+      <header className="sticky top-0 z-20 flex shrink-0 items-center gap-1 border-b border-zinc-800 bg-[#0f131a] px-1.5 py-1 lg:hidden print:hidden">
         {slug && (
           <button
             onClick={() => setMenuOpen(true)}
@@ -53,7 +53,7 @@ function Shell() {
       {slug && (
         <aside
           aria-label="Navigation"
-          className={`sticky top-0 hidden h-screen shrink-0 overflow-y-auto border-r border-zinc-800 bg-[#0f131a] lg:block ${workspace ? "w-[60px]" : "w-64"}`}
+          className={`sticky top-0 hidden h-screen shrink-0 overflow-y-auto border-r border-zinc-800 bg-[#0f131a] lg:block print:hidden ${workspace ? "w-[60px]" : "w-64"}`}
         >
           {workspace ? <Rail slug={slug} /> : <Sidebar slug={slug} />}
         </aside>
@@ -61,7 +61,7 @@ function Shell() {
       {slug && menuOpen && <Drawer slug={slug} onClose={() => setMenuOpen(false)} />}
 
       <main className={workspace ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0 flex-1"}>
-        <div className={workspace ? "flex min-h-0 flex-1 flex-col px-4 pt-3 pb-3" : "mx-auto max-w-6xl px-4 py-6 lg:px-8 lg:py-7"}>
+        <div className={workspace ? "flex min-h-0 flex-1 flex-col px-4 pt-3 pb-3" : "mx-auto max-w-6xl px-4 py-6 lg:px-8 lg:py-7 print:max-w-none print:p-0"}>
           <Outlet />
         </div>
       </main>

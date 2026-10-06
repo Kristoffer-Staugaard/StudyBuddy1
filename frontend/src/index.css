@@ -214,3 +214,30 @@ body {
 .tiptap ol[data-style="i)"] {
   list-style-type: lower-roman-paren;
 }
+
+/* Printing a cheat sheet: light paper, no app chrome (.no-print), rows kept whole. */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+  html,
+  body {
+    background: #fff !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-sheet,
+  .print-sheet * {
+    color: #111 !important;
+    background: transparent !important;
+    border-color: #c8c8c8 !important;
+    box-shadow: none !important;
+  }
+  .print-sheet tr,
+  .print-avoid h3 {
+    break-inside: avoid;
+    break-after: avoid;
+  }
+}
+

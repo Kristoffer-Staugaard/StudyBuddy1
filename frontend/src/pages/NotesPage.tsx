@@ -27,11 +27,18 @@ export function NotesPage() {
   return (
     <div className="flex flex-col gap-[18px]">
       <Breadcrumbs items={[{ label: "Overview", to: `/s/${slug}` }, { label: "Notes" }]} />
-      <header>
-        <h1 className="text-[28px] font-semibold tracking-tight">Notes</h1>
-        <p className="mt-1 max-w-2xl text-sm text-zinc-400">
-          Your courses by topic. Written by the tutor from your lectures and textbook, checked against them page by page, and yours to edit.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[28px] font-semibold tracking-tight">Notes</h1>
+          <p className="mt-1 max-w-2xl text-sm text-zinc-400">
+            Your courses by topic. Written by the tutor from your lectures and textbook, checked against them page by page, and yours to edit.
+          </p>
+        </div>
+        {course && (
+          <Link to={`/s/${slug}/notes/cheat-sheet?course=${course.code}`} className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-sm font-medium text-zinc-950 hover:bg-white hover:no-underline">
+            {course.code} cheat sheet
+          </Link>
+        )}
       </header>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">

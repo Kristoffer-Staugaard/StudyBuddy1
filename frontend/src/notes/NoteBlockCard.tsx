@@ -19,6 +19,7 @@ export function useNotesRefresh() {
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["topic"] }),
       queryClient.invalidateQueries({ queryKey: ["course-notes"] }),
+      queryClient.invalidateQueries({ queryKey: ["cheat-sheet"] }),
     ]);
 }
 

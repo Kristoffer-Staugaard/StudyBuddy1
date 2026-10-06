@@ -89,3 +89,14 @@ async def test_your_own_notes_and_edits(api):
     assert api.delete(f"/api/note-blocks/{mine['id']}").status_code == 204
     assert api.delete(f"/api/topics/{topic_id}").status_code == 204
     assert api.get(f"/api/courses/{course_id(api)}/notes").json()["topics"] == []
+
+
+async def test_a_course_cheat_sheet_has_every_topics_rows(api):
+    topic_id, ids, _ = await setup_topic(api)
+    api.post(f"/api/topics/{topic_id}/blocks", json={"kind": "cheat", "heading": "Mine", "section": "Proved myself", "rule_md": r"p \lor p \equiv p"})
+    sheet = api.get(f"/api/courses/{course_id(api)}/cheat-sheet").json()
+    [topic] = sheet
+    assert topic["title"] == "Logical equivalences"
+    assert [r["heading"] for r in topic["rows"]] == ["De Morgan", "Contrapositive", "Mine"]  # rows only, in order
+    assert [r["section"] for r in topic["rows"]] == ["Core laws", "Implication", "Proved myself"]
+

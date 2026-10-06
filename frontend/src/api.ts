@@ -501,6 +501,12 @@ export interface TopicDetail extends TopicSummary {
   note_blocks: NoteBlock[];
 }
 
+export interface CheatSheetTopic {
+  topic_id: number;
+  title: string;
+  rows: NoteBlock[];
+}
+
 export type NoteBlockInput = Pick<NoteBlock, "heading"> & Partial<Pick<NoteBlock, "kind" | "body_md" | "rule_md" | "section">>;
 
 export const api = {
@@ -539,6 +545,7 @@ export const api = {
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
   courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
   topic: (id: number) => request<TopicDetail>(`/topics/${id}`),
+  courseCheatSheet: (courseId: number) => request<CheatSheetTopic[]>(`/courses/${courseId}/cheat-sheet`),
   updateTopic: (id: number, patch: { title?: string; summary?: string }) => request<TopicDetail>(`/topics/${id}`, json("PATCH", patch)),
   deleteTopic: (id: number) => request<void>(`/topics/${id}`, { method: "DELETE" }),
   addNoteBlock: (topicId: number, block: NoteBlockInput) => request<NoteBlock>(`/topics/${topicId}/blocks`, json("POST", block)),

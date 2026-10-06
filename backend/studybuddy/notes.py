@@ -23,6 +23,7 @@ from studybuddy.common import get_or_404
 from studybuddy.db import get_session
 from studybuddy.models import Course, Exercise, LectureNotes, Material, NoteBlock, Sheet, Topic
 from studybuddy.schemas import (
+    CheatSheetTopicOut,
     CourseNotesOut,
     LectureEntryOut,
     NoteBlockIn,
@@ -396,6 +397,20 @@ def course_notes(course_id: int, today: date | None = None, db: Session = Depend
             added_to=[t.title for t in touched], new_topics=[t.title for t in touched if first_lecture.get(t.id) == m.id],
         ))
     return CourseNotesOut(course_id=course.id, topics=summaries, lectures=entries, waiting=sum(t.waiting for t in summaries))
+
+
+@router.get("/courses/{course_id}/cheat-sheet", response_model=list[CheatSheetTopicOut])
+def course_cheat_sheet(course_id: int, db: Session = Depends(get_session)):
+    """Every topic's cheat-sheet rows, in course order (topics without rows left out)."""
+    course = get_or_404(db, Course, course_id)
+    topics = db.scalars(
+        select(Topic).options(selectinload(Topic.blocks)).where(Topic.course_id == course.id).order_by(Topic.sort)
+    ).all()
+    return [
+        CheatSheetTopicOut(topic_id=t.id, title=t.title, rows=[block_out(db, b) for b in t.blocks if b.kind == "cheat"])
+        for t in topics
+        if any(b.kind == "cheat" for b in t.blocks)
+    ]
 
 
 @router.get("/topics/{topic_id}", response_model=TopicOut)

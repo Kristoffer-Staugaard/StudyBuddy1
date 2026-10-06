@@ -591,3 +591,11 @@ class NoteBlockUpdate(BaseModel):
     rule_md: str | None = Field(default=None, max_length=2000)
     section: str | None = Field(default=None, max_length=200)
 
+
+class CheatSheetTopicOut(BaseModel):
+    """One topic's cheat-sheet rows, for a course's whole cheat sheet."""
+
+    topic_id: int
+    title: str
+    rows: list[NoteBlockOut]
+

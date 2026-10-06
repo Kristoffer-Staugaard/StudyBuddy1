@@ -38,3 +38,9 @@ export function topicNeeds(t: TopicSummary): { text: string; tone: string }[] {
     t.to_approve ? { text: `${t.to_approve} new to approve`, tone: "text-blue-300" } : null,
   ].filter((x) => x !== null);
 }
+
+/** "Lecture 2, p. 3" · "Rosen, p. 52" (a whole textbook by its author) */
+export function sourceLabel(s: { title: string; pages: string }): string {
+  const title = s.title.startsWith("Textbook:") ? s.title.replace(/^Textbook:\s*/, "").split(/[,:(]/)[0].trim() : s.title.replace(/\s*\(with gaps to fill in\)$/i, "");
+  return `${title}, ${/[-,]/.test(s.pages) ? "pp." : "p."} ${s.pages.replace(/-/g, "–")}`;
+}

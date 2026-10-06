@@ -4,13 +4,14 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, type TopicDetail } from "../api";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
 import { ErrorState, Loading } from "../components/States";
+import { CheatSheetTable, useApprovedOnly } from "../notes/CheatSheet";
 import { exerciseChip, NoteBlockCard, NoteForm, useNotesRefresh } from "../notes/NoteBlockCard";
 import { topicMeta } from "../notes/noteLabels";
 
@@ -20,6 +21,9 @@ export function TopicPage() {
   const topic = useQuery({ queryKey: ["topic", Number(topicId)], queryFn: () => api.topic(Number(topicId)) });
   const [adding, setAdding] = useState(false);
   const [editingTopic, setEditingTopic] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const cheat = params.get("view") === "cheat";
+  const [approvedOnly, setApprovedOnly] = useApprovedOnly();
 
   if (sem.isPending || topic.isPending) return <Loading />;
   const error = sem.error ?? topic.error;
@@ -36,7 +40,8 @@ export function TopicPage() {
   const allChecked = tutorBlocks.length > 0 && tutorBlocks.every((b) => b.check_status === "checked");
 
   return (
-    <div className="flex flex-col gap-[18px]">
+    <div className="print-sheet flex flex-col gap-[18px]">
+      <div className="no-print">
       <Breadcrumbs
         items={[
           { label: "Overview", to: `/s/${slug}` },
@@ -45,6 +50,7 @@ export function TopicPage() {
           { label: t.title },
         ]}
       />
+      </div>
 
       <header className="flex flex-col gap-3">
         {editingTopic ? (
@@ -57,10 +63,37 @@ export function TopicPage() {
               </p>
               <h1 className="mt-1 text-[28px] font-semibold tracking-tight">{t.title}</h1>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button onClick={() => setAdding(true)} className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm hover:border-zinc-500">
-                + Your note
-              </button>
+            <div className="no-print flex flex-wrap items-center gap-2">
+              <div role="tablist" aria-label="Show" className="flex gap-0.5 rounded-lg border border-zinc-800 bg-zinc-900 p-[3px]">
+                {(["Notes", "Cheat sheet"] as const).map((label) => {
+                  const selected = (label === "Cheat sheet") === cheat;
+                  return (
+                    <button
+                      key={label}
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setParams(label === "Cheat sheet" ? { view: "cheat" } : {}, { replace: true })}
+                      className={`rounded-md px-3 py-1 text-[13px] ${selected ? "bg-zinc-700/70 text-zinc-100" : "text-zinc-400 hover:text-white"}`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              {cheat ? (
+                <>
+                  <label className="flex items-center gap-1.5 text-[13px] text-zinc-300">
+                    <input type="checkbox" checked={approvedOnly} onChange={(e) => setApprovedOnly(e.target.checked)} className="accent-indigo-500" /> Only print approved rows
+                  </label>
+                  <button onClick={() => window.print()} className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm hover:border-zinc-500">
+                    Print
+                  </button>
+                </>
+              ) : (
+                <button onClick={() => setAdding(true)} className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm hover:border-zinc-500">
+                  + Your note
+                </button>
+              )}
               <button onClick={() => setEditingTopic(true)} className="rounded-lg px-2.5 py-1.5 text-sm text-zinc-400 hover:text-white">
                 Edit topic
               </button>
@@ -68,7 +101,7 @@ export function TopicPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 text-sm text-zinc-400">
+        <div className="no-print flex flex-wrap items-center gap-x-3.5 gap-y-2 text-sm text-zinc-400">
           <span>
             {t.blocks} block{t.blocks === 1 ? "" : "s"}
             {allChecked && <span className="text-emerald-300"> · ✓ all checked</span>}
@@ -87,8 +120,25 @@ export function TopicPage() {
             </span>
           )}
         </div>
-        {t.summary && <p className="rounded-[10px] border border-zinc-800 bg-[#10151c] px-4 py-3 text-zinc-200">{t.summary}</p>}
+        {t.summary && <p className={`rounded-[10px] border border-zinc-800 bg-[#10151c] px-4 py-3 text-zinc-200 ${cheat ? "no-print" : ""}`}>{t.summary}</p>}
       </header>
+
+      {cheat ? (
+        rows.length === 0 ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-zinc-400">No cheat-sheet rows in this topic yet.</p>
+            <CheatSheetTable rows={[]} slug={slug!} approvedOnly={approvedOnly} topicId={t.id} />
+          </div>
+        ) : (
+          <>
+            <p className="no-print text-[13px] text-zinc-400">
+              <span className="text-emerald-300">✓</span> means checked: the row matches the page named next to it, and for logic StudyBuddy’s own truth table
+              agrees. Rows that aren’t checked yet, or failed, are never printed.
+            </p>
+            <CheatSheetTable rows={rows} slug={slug!} approvedOnly={approvedOnly} topicId={t.id} />
+          </>
+        )
+      ) : (
 
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-3.5">
@@ -98,9 +148,9 @@ export function TopicPage() {
           ))}
           {concepts.length === 0 && !adding && <p className="text-sm text-zinc-400">No notes in this topic yet.</p>}
           {rows.length > 0 && (
-            <p className="text-[13px] text-zinc-500">
-              {rows.length} cheat-sheet row{rows.length === 1 ? "" : "s"} too: the cheat-sheet view is the next step.
-            </p>
+            <button onClick={() => setParams({ view: "cheat" }, { replace: true })} className="self-start text-[13px] text-zinc-400 hover:text-white">
+              {rows.length} row{rows.length === 1 ? "" : "s"} on the cheat sheet →
+            </button>
           )}
         </div>
 
@@ -118,6 +168,7 @@ export function TopicPage() {
           <Sources topic={t} slug={slug!} />
         </aside>
       </div>
+      )}
     </div>
   );
 }
