@@ -6,6 +6,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type Sheet } from "../api";
 
 /** Exercises that count: not optional, not skipped. An unsplit sheet counts as one. */
+/** "Exercise sheet 4 (week 38, part 2)" → ["Exercise sheet 4", "part 2"]: the week is shown anyway. */
+export function splitSheetTitle(title: string): [string, string | null] {
+  const m = title.match(/^(.*?)\s*\(week [^),]*(?:,\s*([^)]*))?\)\s*$/i);
+  return m ? [m[1], m[2] ?? null] : [title, null];
+}
+
 export function sheetCounts(s: Sheet): { done: number; total: number } {
   if (s.exercises.length === 0) {
     if (s.status === "skipped") return { done: 0, total: 0 };

@@ -8,14 +8,14 @@ import { api, type Confidence, type Effort, type Exercise, type ExerciseUpdate }
 import { BookDialog } from "../workspace/BookExercise";
 import { useProgressMutation } from "./sheetLogic";
 
-const CHIP: Record<string, string> = {
-  not_started: "border-zinc-300 text-zinc-700 hover:border-zinc-500 dark:border-zinc-600 dark:text-zinc-200",
-  in_progress: "border-amber-400 bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+export const CHIP: Record<string, string> = {
+  not_started: "border-zinc-700 text-zinc-300 hover:border-zinc-500",
+  in_progress: "border-amber-900 bg-[#2a2210] text-amber-300",
   // Solid → half → outline: how independently it was solved.
-  done_solo: "border-emerald-600 bg-emerald-600 text-white",
-  done_hints: "border-emerald-400 bg-emerald-200 text-emerald-900 dark:border-emerald-600 dark:bg-emerald-600/35 dark:text-emerald-100",
-  done_solution: "border-emerald-500 border-dashed bg-transparent text-emerald-700 dark:text-emerald-400",
-  skipped: "border-zinc-200 text-zinc-400 line-through dark:border-zinc-700 dark:text-zinc-500",
+  done_solo: "border-green-900 bg-[#0f2a22] text-emerald-300",
+  done_hints: "border-green-900/70 bg-[#0f2a22]/45 text-emerald-300/90",
+  done_solution: "border-green-900 bg-transparent text-emerald-400/80",
+  skipped: "border-zinc-800 text-zinc-500 line-through",
 };
 
 const DESCRIBE: Record<string, string> = {
@@ -83,9 +83,9 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
         title={`${e.label}: ${DESCRIBE[key]}${e.optional ? " (optional)" : ""}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        className={`min-w-9 rounded-md border px-2 py-1 text-sm font-medium tabular-nums transition ${CHIP[key]} ${
-          e.optional ? `border-dotted ${e.status === "not_started" ? "opacity-60" : ""}` : ""
-        } ${update.isPending ? "opacity-60" : ""}`}
+        className={`rounded-md border px-[7px] py-0.5 font-mono text-xs transition ${CHIP[key]} ${e.optional ? "border-dashed" : ""} ${
+          update.isPending ? "opacity-60" : ""
+        }`}
       >
         {e.label}
       </button>

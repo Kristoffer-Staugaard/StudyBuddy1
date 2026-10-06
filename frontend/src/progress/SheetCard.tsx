@@ -5,10 +5,9 @@ import { Link } from "react-router";
 import { api, type AiPolicy, type Sheet, type SheetUpdate, type Week } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
-import { weekLabel } from "../labels";
 import { ExerciseChip } from "./ExerciseChip";
 import { formatDue, toLocalInput } from "./dueDates";
-import { sheetCounts, useProgressMutation } from "./sheetLogic";
+import { sheetCounts, splitSheetTitle, useProgressMutation } from "./sheetLogic";
 
 export const AI_POLICY_LABEL: Record<AiPolicy, string> = {
   full: "Full help",
@@ -21,9 +20,12 @@ interface Props {
   slug: string;
   week?: Week;
   today: string;
+  color?: string; // the course's, for the progress bar
+  book?: string; // short name of the textbook its exercises are from ("Rosen")
+  discussed?: string; // when it's gone through in class ("Wed 08:00, Fri 10:00")
 }
 
-export function SheetCard({ sheet, slug, week, today }: Props) {
+export function SheetCard({ sheet, slug, week, today, color = "#8696a7", book, discussed }: Props) {
   const [splitting, setSplitting] = useState(false);
   const [editingDeadline, setEditingDeadline] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -37,45 +39,38 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
   const error = complete.error ?? update.error ?? remove.error;
   const graded = sheet.kind === "graded";
   const split = sheet.exercises.length > 0;
+  const [title, part] = splitSheetTitle(sheet.title);
+  const meta = graded
+    ? [
+        sheet.due_at && `Due ${formatDue(sheet.due_at, today)}`,
+        sheet.weight_pct != null && `${sheet.weight_pct}% of grade`,
+        `AI: ${AI_POLICY_LABEL[sheet.ai_policy]}`,
+      ]
+    : [week && `Week ${week.iso_week}`, part, book, discussed && `discussed ${discussed}`];
+  if (!sheet.material_id) meta.push("no PDF");
 
   return (
-    <article className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          {/* Opens the sheet to work on it (the PDF alone is the "PDF" link). */}
-          <Link to={`/s/${slug}/w/${sheet.id}`} className="font-medium hover:underline">
-            {sheet.title}
-          </Link>
-          <p className="mt-0.5 text-xs text-zinc-500">
-            {graded && sheet.due_at ? (
-              <>
-                Due {formatDue(sheet.due_at, today)}
-                {sheet.weight_pct != null && ` · ${sheet.weight_pct}% of grade`} · AI: {AI_POLICY_LABEL[sheet.ai_policy]}
-              </>
-            ) : (
-              week && weekLabel(week)
-            )}
-            {!sheet.material_id && " · no PDF"}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
+    <article className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3.5">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        {/* Opens the sheet to work on it (the PDF alone is the "PDF" link). */}
+        <Link to={`/s/${slug}/w/${sheet.id}`} className="font-semibold hover:underline">
+          {title}
+        </Link>
+        <span className="text-[13px] text-zinc-400">{meta.filter(Boolean).join(" · ")}</span>
+        <span className="ml-auto flex items-center gap-1.5">
           {sheet.material_id && (
-            <Link to={`/s/${slug}/m/${sheet.material_id}`} className="px-1 text-xs text-zinc-500 hover:text-white">
+            <Link to={`/s/${slug}/m/${sheet.material_id}`} className="px-2 py-1 text-[13px] text-zinc-400 hover:text-white">
               PDF
             </Link>
           )}
           <Link
             to={`/s/${slug}/w/${sheet.id}`}
-            className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs text-zinc-600 hover:border-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:text-white"
+            className="rounded-[7px] bg-zinc-100 px-2.5 py-1 text-[13px] font-medium text-zinc-950 hover:bg-white hover:no-underline"
           >
-            Work on this
+            Work on this →
           </Link>
-          {split && (
-            <span className={`text-xs tabular-nums ${done >= total ? "text-emerald-600 dark:text-emerald-400" : "text-zinc-500"}`}>
-              {done}/{total}
-            </span>
-          )}
           <SheetMenu
+            title={title}
             open={menuOpen}
             setOpen={setMenuOpen}
             items={[
@@ -95,57 +90,67 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
               },
             ]}
           />
-        </div>
+        </span>
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        {sheet.exercises.map((e) => (
-          <ExerciseChip key={e.id} exercise={e} slug={slug} courseId={courseId} sheetId={sheet.id} hasBook={sheet.book_id !== null} />
-        ))}
-        {split && !splitting && (
-          <button
-            onClick={() => setSplitting(true)}
-            title="Add exercises"
-            className="rounded-md border border-dashed border-zinc-300 px-2 py-1 text-sm text-zinc-400 hover:border-zinc-500 hover:text-zinc-600 dark:border-zinc-700"
-          >
-            +
-          </button>
-        )}
-        {!split && !graded && !splitting && (
-          <>
+      {split && (
+        <div className="flex items-center gap-2.5">
+          <span className="h-1 flex-1 overflow-hidden rounded-full bg-zinc-700/60">
+            <span className="block h-full rounded-full" style={{ width: `${total ? (100 * done) / total : 0}%`, background: color }} />
+          </span>
+          <span className={`text-[13px] tabular-nums ${done >= total ? "text-emerald-400" : "text-zinc-400"}`}>
+            {done}/{total} done
+          </span>
+        </div>
+      )}
+
+      {(split || !splitting) && (
+        <div className="flex flex-wrap items-center gap-1" aria-label={split ? `Exercises on ${title}` : undefined}>
+          {sheet.exercises.map((e) => (
+            <ExerciseChip key={e.id} exercise={e} slug={slug} courseId={courseId} sheetId={sheet.id} hasBook={sheet.book_id !== null} />
+          ))}
+          {split && !splitting && (
+            <button
+              onClick={() => setSplitting(true)}
+              title="Add exercises"
+              aria-label="Add exercises"
+              className="rounded-md border border-dashed border-zinc-700 px-2 py-0.5 text-xs text-zinc-500 hover:border-zinc-500 hover:text-white"
+            >
+              +
+            </button>
+          )}
+          {!split && !graded && !splitting && (
+            <>
+              <button
+                onClick={() => update.mutate({ status: sheet.status === "done" ? "not_started" : "done" })}
+                className={`rounded-[7px] border px-2.5 py-0.5 text-[13px] ${
+                  sheet.status === "done" ? "border-green-900 bg-[#0f2a22] text-emerald-300" : "border-zinc-700 text-zinc-300 hover:border-zinc-500"
+                }`}
+              >
+                {sheet.status === "done" ? "✓ Done" : "Mark done"}
+              </button>
+              <button onClick={() => setSplitting(true)} className="px-2 text-[13px] text-zinc-400 hover:text-white">
+                Split into exercises…
+              </button>
+            </>
+          )}
+          {graded && !splitting && (
             <button
               onClick={() => update.mutate({ status: sheet.status === "done" ? "not_started" : "done" })}
-              className={`rounded-md border px-3 py-1 text-sm ${
-                sheet.status === "done"
-                  ? "border-emerald-600 bg-emerald-600 text-white"
-                  : "border-zinc-300 hover:border-zinc-500 dark:border-zinc-600"
+              className={`ml-auto rounded-[7px] border px-2.5 py-0.5 text-[13px] ${
+                sheet.status === "done" ? "border-green-900 bg-[#0f2a22] text-emerald-300" : "border-zinc-700 text-zinc-300 hover:border-zinc-500"
               }`}
             >
-              {sheet.status === "done" ? "✓ Done" : "Mark done"}
+              {sheet.status === "done" ? "✓ Handed in" : "Mark handed in"}
             </button>
-            <button onClick={() => setSplitting(true)} className="px-2 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
-              Split into exercises…
-            </button>
-          </>
-        )}
-        {graded && !splitting && (
-          <button
-            onClick={() => update.mutate({ status: sheet.status === "done" ? "not_started" : "done" })}
-            className={`ml-auto rounded-md border px-3 py-1 text-sm ${
-              sheet.status === "done"
-                ? "border-emerald-600 bg-emerald-600 text-white"
-                : "border-zinc-300 hover:border-zinc-500 dark:border-zinc-600"
-            }`}
-          >
-            {sheet.status === "done" ? "✓ Handed in" : "Mark handed in"}
-          </button>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {splitting && <SplitInput sheet={sheet} slug={slug} onClose={() => setSplitting(false)} />}
       {pickingBook && <BookPicker sheet={sheet} slug={slug} onClose={() => setPickingBook(false)} />}
       {editingDeadline && <DeadlineForm sheet={sheet} slug={slug} onClose={() => setEditingDeadline(false)} />}
-      {error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error.message}</p>}
+      {error && <p className="text-sm text-rose-400">{error.message}</p>}
     </article>
   );
 }
@@ -180,7 +185,7 @@ export function SplitInput({ sheet, slug, onClose }: { sheet: Sheet; slug: strin
   };
 
   return (
-    <div className="mt-3 rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950/50">
+    <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950/50">
       <div className="flex gap-2">
         <input
           autoFocus
@@ -236,7 +241,7 @@ function DeadlineForm({ sheet, slug, onClose }: { sheet: Sheet; slug: string; on
 
   return (
     <form
-      className="mt-3 grid gap-2 rounded-lg bg-zinc-50 p-3 sm:grid-cols-[1.4fr_0.7fr_1fr_auto] dark:bg-zinc-950/50"
+      className="grid gap-2 rounded-lg bg-zinc-50 p-3 sm:grid-cols-[1.4fr_0.7fr_1fr_auto] dark:bg-zinc-950/50"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate(
@@ -294,7 +299,7 @@ function BookPicker({ sheet, slug, onClose }: { sheet: Sheet; slug: string; onCl
     },
   });
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+    <div className="flex flex-wrap items-center gap-2 text-sm">
       <span className="text-zinc-500">Exercises are from:</span>
       <select
         autoFocus
@@ -323,7 +328,7 @@ function BookPicker({ sheet, slug, onClose }: { sheet: Sheet; slug: string; onCl
 
 type MenuEntry = { label: string; onClick: () => void; danger?: boolean } | false;
 
-function SheetMenu({ open, setOpen, items }: { open: boolean; setOpen: (o: boolean) => void; items: MenuEntry[] }) {
+function SheetMenu({ title, open, setOpen, items }: { title: string; open: boolean; setOpen: (o: boolean) => void; items: MenuEntry[] }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -341,8 +346,10 @@ function SheetMenu({ open, setOpen, items }: { open: boolean; setOpen: (o: boole
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        aria-label="Sheet actions"
-        className="rounded-md px-2 py-0.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+        aria-label={`More actions for ${title}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex h-7 w-[30px] items-center justify-center rounded-[7px] border border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-white"
       >
         ⋯
       </button>

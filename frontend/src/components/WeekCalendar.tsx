@@ -27,7 +27,8 @@ export function addDays(iso: string, n: number): string {
 export const mondayOf = (iso: string) => addDays(iso, -((parseDate(iso).getDay() + 6) % 7));
 export const shortRoom = (room: string) => room.replace(/^Odense\s+/, ""); // every room is in Odense
 const hours = (d: Date) => d.getHours() + d.getMinutes() / 60;
-const hh = (d: Date) => String(d.getHours()).padStart(2, "0") + (d.getMinutes() ? `:${String(d.getMinutes()).padStart(2, "0")}` : "");
+/** "08", "08:15" */
+export const hh = (d: Date) => String(d.getHours()).padStart(2, "0") + (d.getMinutes() ? `:${String(d.getMinutes()).padStart(2, "0")}` : "");
 
 /** With ?today=… time travel, pretend it's the start of that day. */
 export function nowFor(today: string): Date {
@@ -314,7 +315,7 @@ function ClassBox({ session: s, course, slug, state, compact = false }: { sessio
 }
 
 /** "Exercise sheet 8 (week 41, part 1)" → "Sheet 8": the calendar has little room. */
-function shortTitle(title: string): string {
+export function shortTitle(title: string): string {
   return title.replace(/^exercise sheet\s+/i, "Sheet ").replace(/\s*\(week [^)]*\)\s*$/i, "");
 }
 

@@ -3,7 +3,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, type Course, type PracticeSet } from "../api";
 import { CourseSelect, inputClass } from "../components/Fields";
@@ -19,7 +19,14 @@ export function PracticePage() {
   const sem = useQuery({ queryKey: ["semester", slug], queryFn: () => api.semester(slug!) });
   const sets = useQuery({ queryKey: ["practice-sets"], queryFn: api.practiceSets });
   const [filter, setFilter] = useState<Filter>("all");
-  const [creating, setCreating] = useState(false);
+  // ?new=DS820 (from a course page): start a new set for that course.
+  const [params, setParams] = useSearchParams();
+  const preset = params.get("new");
+  const [creating, setCreating] = useState(preset !== null);
+  const stopCreating = () => {
+    setCreating(false);
+    if (preset !== null) setParams({}, { replace: true });
+  };
 
   if (sem.isPending || sets.isPending) return <Loading />;
   const error = sem.error ?? sets.error;
@@ -47,7 +54,14 @@ export function PracticePage() {
         )}
       </header>
 
-      {creating && <NewSetForm slug={slug!} courses={sem.data!.courses} onCancel={() => setCreating(false)} />}
+      {creating && (
+        <NewSetForm
+          slug={slug!}
+          courses={sem.data!.courses}
+          initialCourse={sem.data!.courses.find((c) => c.code === preset)?.id ?? null}
+          onCancel={stopCreating}
+        />
+      )}
 
       {all.length > 0 && (
         <div role="radiogroup" aria-label="Show" className="flex flex-wrap gap-1 text-sm">
@@ -115,11 +129,11 @@ function SetCard({ set, slug }: { set: PracticeSet; slug: string }) {
   );
 }
 
-function NewSetForm({ slug, courses, onCancel }: { slug: string; courses: Course[]; onCancel: () => void }) {
+function NewSetForm({ slug, courses, initialCourse, onCancel }: { slug: string; courses: Course[]; initialCourse: number | null; onCancel: () => void }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
-  const [courseId, setCourseId] = useState<number | null>(null);
+  const [courseId, setCourseId] = useState<number | null>(initialCourse);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
