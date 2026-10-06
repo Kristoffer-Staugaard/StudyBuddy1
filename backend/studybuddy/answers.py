@@ -9,11 +9,21 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from studybuddy import storage
-from studybuddy.common import get_or_404
+from studybuddy.common import get_or_404, get_semester
 from studybuddy.db import get_session
 from studybuddy.images import NotAnImage, normalize_photo
-from studybuddy.models import Answer, AnswerPhoto, AnswerRevision, Exercise, Sheet, StatusEvent
-from studybuddy.schemas import AnswerOut, AnswerSummary, AnswerUpdate, PhotoOut, RevisionOut, SheetOut
+from studybuddy.models import Answer, AnswerPhoto, AnswerRevision, Course, Exercise, Sheet, StatusEvent
+from studybuddy.schemas import (
+    AnswerOut,
+    AnswerSummary,
+    AnswerUpdate,
+    ContinueOut,
+    PhotoOut,
+    RecentExercise,
+    RecentWorkOut,
+    RevisionOut,
+    SheetOut,
+)
 
 router = APIRouter()
 
@@ -153,6 +163,53 @@ def answer_summary(sheet_id: int, db: Session = Depends(get_session)):
         )
         for e in exercises
     ]
+
+
+# --- Continue where you left off (the Overview) ----------------------------------------------
+
+
+def _recent(e: Exercise, worked_at: datetime) -> dict:
+    return dict(
+        exercise_id=e.id, label=e.label, status=e.status, sheet_id=e.sheet_id, sheet_title=e.sheet.title,
+        course_id=e.sheet.course_id, worked_at=worked_at.replace(tzinfo=UTC),
+    )
+
+
+@router.get("/semesters/{slug}/recent-work", response_model=RecentWorkOut)
+def recent_work(slug: str, db: Session = Depends(get_session)):
+    """What you worked on last (this semester's courses, and practice), where to continue on that
+    sheet, and other exercises you've started but not finished."""
+    sem = get_semester(db, slug)
+    rows = db.execute(
+        select(Exercise, Answer.updated_at)
+        .join(Answer, Answer.exercise_id == Exercise.id)
+        .join(Sheet, Sheet.id == Exercise.sheet_id)
+        .outerjoin(Course, Course.id == Sheet.course_id)
+        .options(selectinload(Exercise.sheet).selectinload(Sheet.exercises))
+        .where((Course.semester_id == sem.id) | (Sheet.kind == "practice"))
+        .order_by(Answer.updated_at.desc())
+        .limit(50)
+    ).all()
+    if not rows:
+        return RecentWorkOut(last=None, started=[])
+
+    last, last_at = rows[0]
+    counted = [e for e in last.sheet.exercises if not e.optional and e.status != "skipped"]
+    open_ones = [e for e in counted if e.status != "done"]
+    if last.status not in ("done", "skipped"):
+        nxt = last  # still working on it
+    else:
+        later = [e for e in open_ones if e.sort > last.sort]
+        nxt = later[0] if later else (open_ones[0] if open_ones else None)
+    still_open = [e.label for e in open_ones if e is not nxt and e.sort < (nxt.sort if nxt else last.sort)]
+    cont = ContinueOut(
+        **_recent(last, last_at), next_id=nxt.id if nxt else None, next_label=nxt.label if nxt else None,
+        still_open=still_open, done=sum(e.status == "done" for e in counted), total=len(counted),
+    )
+    started = [
+        RecentExercise(**_recent(e, at)) for e, at in rows[1:] if e.status == "in_progress" and e.id != cont.next_id
+    ][:3]
+    return RecentWorkOut(last=cont, started=started)
 
 
 def collect_orphan_photos(db: Session) -> int:

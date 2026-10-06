@@ -189,6 +189,30 @@ export interface Deadline {
   exercises_done: number;
 }
 
+/** An exercise you worked on, for "Continue where you left off". */
+export interface RecentExercise {
+  exercise_id: number;
+  label: string;
+  status: Status;
+  sheet_id: number;
+  sheet_title: string;
+  course_id: number | null;
+  worked_at: string; // UTC
+}
+
+export interface RecentWork {
+  last:
+    | (RecentExercise & {
+        next_id: number | null; // continue with: this one if not done, else the next open one
+        next_label: string | null;
+        still_open: string[]; // other open exercises before it on the sheet
+        done: number;
+        total: number;
+      })
+    | null;
+  started: RecentExercise[]; // other exercises in progress, most recent first
+}
+
 export interface Photo {
   id: number;
   url: string;
@@ -454,6 +478,7 @@ export const api = {
   syncTimetable: () => request<TimetableStatus>("/timetable/sync", { method: "POST" }),
   nextClass: (courseId: number) => request<ClassSession | null>(`/courses/${courseId}/next-class`),
   backupStatus: () => request<BackupStatus>("/backup"),
+  recentWork: (slug: string) => request<RecentWork>(`/semesters/${slug}/recent-work`),
   exerciseInBook: (exerciseId: number) => request<BookExercise>(`/exercises/${exerciseId}/book`),
 };
 

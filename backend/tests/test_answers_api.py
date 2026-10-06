@@ -133,3 +133,21 @@ def test_orphaned_photo_files_are_cleaned_up(client, sheet, db, tmp_path):
     assert collect_orphan_photos(db) == 1
     assert not (tmp_path / "answers").exists() or not any((tmp_path / "answers").rglob("*.jpg"))
     assert db.scalars(select(AnswerRevision)).all() == []
+
+
+def test_continue_where_you_left_off(client, sheet, db):
+    a, b, c = sheet["exercises"]  # 1, 2, 3
+    assert client.get("/api/semesters/2026-autumn/recent-work").json() == {"last": None, "started": []}
+
+    client.put(f"/api/exercises/{a['id']}/answer", json={"notes_md": "started on 1"})
+    client.put(f"/api/exercises/{b['id']}/answer", json={"notes_md": "2 done"})
+    client.patch(f"/api/exercises/{b['id']}", json={"status": "done", "confidence": "solo"})
+    work = client.get("/api/semesters/2026-autumn/recent-work").json()
+    last = work["last"]
+    assert (last["label"], last["status"], last["sheet_title"]) == ("2", "done", "Set 1")
+    assert (last["next_label"], last["still_open"], last["done"], last["total"]) == ("3", ["1"], 1, 3)
+    assert [s["label"] for s in work["started"]] == ["1"]  # in progress, worked on before
+
+    client.put(f"/api/exercises/{c['id']}/answer", json={"notes_md": "on 3 now"})
+    last = client.get("/api/semesters/2026-autumn/recent-work").json()["last"]
+    assert (last["label"], last["next_label"]) == ("3", "3")  # not done yet: continue with it

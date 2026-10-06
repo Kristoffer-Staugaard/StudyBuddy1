@@ -102,14 +102,13 @@ function CourseLink({ slug, course, progress: p }: { slug: string; course: Cours
       className={({ isActive }) => `flex flex-col gap-1.5 rounded-lg px-2.5 py-2 ${isActive ? "bg-[#1a2230]" : "hover:bg-zinc-900"}`}
     >
       <span className="flex items-center gap-2.5 text-sm">
-        <span className="size-2 shrink-0 rounded-full" style={{ background: course.color }} />
         <span className="min-w-0 flex-1 truncate">
           <span className="font-mono text-[13px]">{course.code}</span> <span className="text-zinc-400">{shortCourseName(course.name)}</span>
         </span>
         {status && <span className={`shrink-0 text-xs ${status.tone}`}>{status.text}</span>}
       </span>
       {pct !== null && (
-        <span className="ml-[18px] h-[3px] overflow-hidden rounded-full bg-zinc-700/60">
+        <span className="h-[3px] overflow-hidden rounded-full bg-zinc-700/60">
           <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: course.color }} />
         </span>
       )}

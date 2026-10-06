@@ -271,6 +271,33 @@ class ProgressOut(BaseModel):
 # --- Answers -------------------------------------------------------------------------------
 
 
+class RecentExercise(BaseModel):
+    """An exercise you worked on, for "Continue where you left off"."""
+
+    exercise_id: int
+    label: str
+    status: Status
+    sheet_id: int
+    sheet_title: str
+    course_id: int | None  # None: a practice set without a course
+    worked_at: datetime  # when its answer was last saved (UTC)
+
+
+class ContinueOut(RecentExercise):
+    """The exercise you worked on last, and where to pick up on its sheet."""
+
+    next_id: int | None  # the exercise to continue with: this one if not done, else the next open one
+    next_label: str | None
+    still_open: list[str]  # other open exercises on the sheet before it, e.g. one you skipped past
+    done: int  # on the sheet (optional and skipped ones don't count)
+    total: int
+
+
+class RecentWorkOut(BaseModel):
+    last: ContinueOut | None
+    started: list[RecentExercise]  # other exercises in progress, most recent first
+
+
 class PhotoOut(BaseModel):
     id: int
     url: str
