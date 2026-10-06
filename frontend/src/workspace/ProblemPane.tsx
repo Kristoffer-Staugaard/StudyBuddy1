@@ -1,4 +1,4 @@
-// The problem itself, for practice sets (no PDF): written or pasted in, like notes, with
+// The problem itself, for practice sets and tests (no PDF): written or pasted in, like notes, with
 // equations, code and screenshots. Shown where a sheet's PDF would be, and autosaved.
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,7 +9,7 @@ import { NotesEditor } from "./NotesEditor";
 
 const SAVE_AFTER_MS = 600;
 
-export function ProblemPane({ exercise, sheetId }: { exercise: Exercise; sheetId: number }) {
+export function ProblemPane({ exercise, sheetId, noun = "Problem" }: { exercise: Exercise; sheetId: number; noun?: "Problem" | "Question" }) {
   const queryClient = useQueryClient();
   const pending = useRef<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -50,15 +50,17 @@ export function ProblemPane({ exercise, sheetId }: { exercise: Exercise; sheetId
   return (
     <div className="space-y-2">
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="font-semibold">Problem {exercise.label}</h2>
+        <h2 className="font-semibold">
+          {noun} {exercise.label}
+        </h2>
         <span className={`text-xs ${state === "error" ? "text-rose-600" : "text-zinc-500"}`}>
           {state === "error" ? `Not saved: ${error}` : state === "saving" ? "Saving…" : exercise.prompt_md || pending.current ? "Saved" : ""}
         </span>
       </div>
       <NotesEditor
         markdown={exercise.prompt_md}
-        placeholder="Write or paste the problem here: text, equations, code, or a screenshot (⌘V)…"
-        label={`Problem ${exercise.label}`}
+        placeholder={`Write or paste the ${noun.toLowerCase()} here: text, equations, code, or a screenshot (⌘V)…`}
+        label={`${noun} ${exercise.label}`}
         onImage={async (file) => (await api.uploadProblemImage(exercise.id, file)).url}
         onChange={(text) => {
           pending.current = text;

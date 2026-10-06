@@ -57,6 +57,9 @@ function Header() {
             <NavLink to={`/s/${slug}/library`} className={navClass}>
               Library
             </NavLink>
+            <NavLink to={`/s/${slug}/tests`} className={navClass}>
+              Tests
+            </NavLink>
             <NavLink to={`/s/${slug}/practice`} className={navClass}>
               Practice
             </NavLink>

@@ -57,11 +57,11 @@ def test_a_set_starts_with_one_problem_and_grows(client):
     assert (s["kind"], s["course_id"], s["course_code"]) == ("practice", None, None)
     assert [e["label"] for e in s["exercises"]] == ["1"]
 
-    s = client.post(f"/api/practice-sets/{s['id']}/problems").json()
-    s = client.post(f"/api/practice-sets/{s['id']}/problems").json()
+    s = client.post(f"/api/sheets/{s['id']}/problems").json()
+    s = client.post(f"/api/sheets/{s['id']}/problems").json()
     assert [e["label"] for e in s["exercises"]] == ["1", "2", "3"]
     client.delete(f"/api/exercises/{s['exercises'][1]['id']}")
-    s = client.post(f"/api/practice-sets/{s['id']}/problems").json()
+    s = client.post(f"/api/sheets/{s['id']}/problems").json()
     assert [e["label"] for e in s["exercises"]] == ["1", "3", "4"]  # never reuses a number
 
 
@@ -94,7 +94,7 @@ def test_practice_never_counts_and_stays_off_the_course_page(client):
     before = client.get("/api/semesters/sem/progress").json()
     s = client.post("/api/practice-sets", json={"title": "Extra", "course_id": ds820}).json()
     client.patch(f"/api/exercises/{s['exercises'][0]['id']}", json={"status": "done", "confidence": "solo"})
-    client.post(f"/api/practice-sets/{s['id']}/problems")  # an open one: not "behind" either
+    client.post(f"/api/sheets/{s['id']}/problems")  # an open one: not "behind" either
 
     assert client.get("/api/semesters/sem/progress").json() == before
     assert client.get(f"/api/courses/{ds820}/sheets").json() == []

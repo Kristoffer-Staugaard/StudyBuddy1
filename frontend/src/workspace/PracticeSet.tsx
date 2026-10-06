@@ -98,8 +98,9 @@ export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; 
   );
 }
 
-/** A new, empty problem at the end of the set; opens it. */
-export function AddProblem({ sheetId, onAdded, compact = false }: { sheetId: number; onAdded: (e: Exercise) => void; compact?: boolean }) {
+/** A new, empty problem (practice set) or question (test) at the end; opens it. */
+export function AddProblem(props: { sheetId: number; onAdded: (e: Exercise) => void; compact?: boolean; noun?: "Problem" | "Question" }) {
+  const { sheetId, onAdded, compact = false, noun = "Problem" } = props;
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +111,7 @@ export function AddProblem({ sheetId, onAdded, compact = false }: { sheetId: num
       const set = await api.addProblem(sheetId);
       queryClient.setQueryData(["sheet", sheetId], set);
       void queryClient.invalidateQueries({ queryKey: ["practice-sets"] });
+      void queryClient.invalidateQueries({ queryKey: ["progress"] });
       onAdded(set.exercises[set.exercises.length - 1]);
     } catch (e) {
       setError((e as Error).message);
@@ -122,34 +124,36 @@ export function AddProblem({ sheetId, onAdded, compact = false }: { sheetId: num
       <button
         onClick={() => void add()}
         disabled={busy}
-        title="Add a problem to this set"
+        title={`Add a ${noun.toLowerCase()}`}
         className={
           compact
             ? "rounded-md border border-dashed border-zinc-300 px-2 py-1 text-sm text-zinc-500 hover:border-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:hover:text-white"
             : "rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900"
         }
       >
-        + Problem
+        + {noun}
       </button>
       {error && <span className="text-xs text-rose-600">{error}</span>}
     </>
   );
 }
 
-export function DeleteProblem(props: { exercise: Exercise; sheetId: number; hasWork: boolean; onDeleted: () => void }) {
+export function DeleteProblem(props: { exercise: Exercise; sheetId: number; hasWork: boolean; onDeleted: () => void; noun?: "Problem" | "Question" }) {
+  const noun = props.noun ?? "Problem";
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
   const { exercise } = props;
   const remove = async () => {
     const written = exercise.prompt_md.trim() || props.hasWork;
-    if (written && !(await confirm(`Delete problem ${exercise.label} and what's written for it?`, { action: "Delete", danger: true }))) return;
+    if (written && !(await confirm(`Delete ${noun.toLowerCase()} ${exercise.label} and what's written for it?`, { action: "Delete", danger: true }))) return;
     try {
       await api.deleteExercise(exercise.id);
       props.onDeleted();
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["sheet", props.sheetId] }),
         queryClient.invalidateQueries({ queryKey: ["practice-sets"] }),
+        queryClient.invalidateQueries({ queryKey: ["progress"] }),
       ]);
     } catch (e) {
       setError((e as Error).message);
@@ -158,7 +162,7 @@ export function DeleteProblem(props: { exercise: Exercise; sheetId: number; hasW
   return (
     <span className="text-xs">
       <button onClick={() => void remove()} className="text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400">
-        Delete problem {exercise.label}
+        Delete {noun.toLowerCase()} {exercise.label}
       </button>
       {error && <span className="ml-2 text-rose-600">{error}</span>}
     </span>

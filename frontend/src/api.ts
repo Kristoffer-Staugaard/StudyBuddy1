@@ -95,7 +95,7 @@ export interface MaterialCreate {
 
 export type MaterialUpdate = Partial<Pick<Material, "course_id" | "week_start" | "kind" | "title">>;
 
-export type SheetKind = "exercise" | "graded" | "practice";
+export type SheetKind = "exercise" | "graded" | "practice" | "test";
 export type Status = "not_started" | "in_progress" | "done" | "skipped";
 export type Confidence = "solo" | "hints" | "solution";
 export type Effort = "S" | "M" | "L";
@@ -173,6 +173,7 @@ export interface CourseProgress {
   current_total: number;
   current_done: number;
   unsplit_sheets: number;
+  tests_overdue: number; // past their deadline and not done: these make the course "behind"
 }
 
 export interface Deadline {
@@ -183,6 +184,7 @@ export interface Deadline {
   due_at: string;
   weight_pct: number | null;
   status: Status;
+  ai_policy: AiPolicy;
   exercises_total: number;
   exercises_done: number;
 }
@@ -328,7 +330,8 @@ export interface Progress {
   overall_state: ProgressState;
   overall_weeks_behind: number | null;
   courses: CourseProgress[];
-  deadlines: Deadline[];
+  deadlines: Deadline[]; // hand-ins
+  tests: Deadline[]; // itslearning tests, by deadline
 }
 
 export class ApiError extends Error {
@@ -418,7 +421,8 @@ export const api = {
     request<PracticeSet>(`/practice-sets/${id}`, json("PATCH", patch)),
   saveProblemText: (exerciseId: number, prompt_md: string, keepalive = false) =>
     request<Exercise>(`/exercises/${exerciseId}`, { ...json("PATCH", { prompt_md }), keepalive }),
-  addProblem: (setId: number) => request<PracticeSet>(`/practice-sets/${setId}/problems`, { method: "POST" }),
+  /** A new problem (practice set) or question (test) at the end. */
+  addProblem: (sheetId: number) => request<Sheet>(`/sheets/${sheetId}/problems`, { method: "POST" }),
   uploadProblemImage: (exerciseId: number, file: File | Blob) => {
     const form = new FormData();
     form.append("file", file, file instanceof File ? file.name : "screenshot");

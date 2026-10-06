@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 
 import { api, type Phase, type Progress, type SemesterDetail } from "../api";
 import { BackupStatusLine } from "../components/BackupStatusLine";
@@ -13,6 +13,7 @@ import { STATE_STYLE, stateLabel } from "../labels";
 import { DeadlineList } from "../progress/DeadlineList";
 import { NewSheetDialog } from "../progress/NewSheetDialog";
 import { progressQuery } from "../progress/sheetLogic";
+import { isMissed, TestList } from "../progress/TestList";
 
 export function SemesterDashboard() {
   const { slug } = useParams();
@@ -73,6 +74,8 @@ export function SemesterDashboard() {
         )}
       </section>
 
+      {progress && <OpenTests progress={progress} sem={sem} />}
+
       <section>
         <div className="mb-3 flex items-baseline justify-between">
           <h2 className="text-sm font-medium tracking-wide text-zinc-500 uppercase">Deadlines</h2>
@@ -90,9 +93,27 @@ export function SemesterDashboard() {
   );
 }
 
+/** Tests not done yet (shown only when there are any). */
+function OpenTests({ progress, sem }: { progress: Progress; sem: SemesterDetail }) {
+  const open = progress.tests.filter((t) => t.status !== "done" && t.status !== "skipped");
+  if (open.length === 0) return null;
+  return (
+    <section>
+      <div className="mb-3 flex items-baseline justify-between">
+        <h2 className="text-sm font-medium tracking-wide text-zinc-500 uppercase">Tests not done</h2>
+        <Link to={`/s/${sem.slug}/tests`} className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+          All tests →
+        </Link>
+      </div>
+      <TestList tests={open} courses={sem.courses} slug={sem.slug} today={progress.today} />
+    </section>
+  );
+}
+
 function OverallBanner({ progress: p }: { progress: Progress }) {
   const style = STATE_STYLE[p.overall_state];
   const tracked = p.courses.filter((c) => c.state !== "no_sheets").length;
+  const missed = p.tests.filter((t) => isMissed(t, p.today)).length;
   return (
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-5 py-4 dark:border-zinc-800 dark:bg-zinc-900">
       <div>
@@ -104,6 +125,11 @@ function OverallBanner({ progress: p }: { progress: Progress }) {
           {p.overall_state === "no_sheets"
             ? "Upload exercise sheets to start tracking."
             : `Across ${tracked} course${tracked === 1 ? "" : "s"}, weighted by ECTS. Tick off exercises on each course page to update it.`}
+          {missed > 0 && (
+            <span className="ml-1 font-medium text-rose-600 dark:text-rose-400">
+              {missed} test{missed === 1 ? "" : "s"} past the deadline and not done.
+            </span>
+          )}
         </p>
       </div>
     </section>

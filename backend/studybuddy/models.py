@@ -10,11 +10,15 @@ from studybuddy.db import Base
 from studybuddy.weeks import Week, semester_weeks
 
 MaterialKind = Literal["lecture", "sheet", "solution", "assignment", "past_exam", "reading", "other"]
-SheetKind = Literal["exercise", "graded", "practice"]
+SheetKind = Literal["exercise", "graded", "practice", "test"]
 Status = Literal["not_started", "in_progress", "done", "skipped"]
 Confidence = Literal["solo", "hints", "solution"]  # how a "done" was achieved
 Effort = Literal["S", "M", "L"]
 AiPolicy = Literal["full", "hints_only", "no_ai"]
+
+# Graded work: a hand-in ("graded", usually a PDF) or a test on itslearning ("test", no PDF; the
+# questions are typed or pasted in like practice problems). Both have a deadline and an AI rule.
+GRADED_KINDS: tuple[str, ...] = ("graded", "test")
 
 # Materials of these kinds get a trackable sheet automatically.
 SHEET_KIND_FOR_MATERIAL: dict[str, SheetKind] = {"sheet": "exercise", "assignment": "graded"}
@@ -100,7 +104,9 @@ class Sheet(Base):
 
     A practice set (kind "practice") is your own: problems you wrote or pasted in (or the tutor
     added), each with its problem text on the exercise. Its course is optional, and it never
-    counts towards progress.
+    counts towards progress. A test (kind "test") is an itslearning test: graded, with a deadline,
+    its questions written in like practice problems; once overdue and not done, its course is
+    behind. Both live on their own pages, not on the course page.
 
     A sheet without exercises counts as a single exercise, tracked by its own `status`. Once split
     into exercises, those are tracked instead. For graded sheets `status` = done means handed in.
@@ -148,7 +154,7 @@ class Exercise(Base):
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     # Where it is in the sheet's textbook, once looked up (see studybuddy.book_exercises).
     book_ref: Mapped[dict | None] = mapped_column(JSON)
-    # The problem itself, for exercises not on a PDF (practice sets): Markdown like the notes,
+    # The problem itself, for exercises not on a PDF (practice sets, tests): Markdown like the notes,
     # with equations, code blocks and pasted screenshots (ProblemImage).
     prompt_md: Mapped[str] = mapped_column(Text, default="", server_default="")
 

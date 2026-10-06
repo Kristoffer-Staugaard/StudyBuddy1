@@ -52,7 +52,9 @@ export function CourseCard({ course, materials, progress: p, href, libraryHref }
           <div className="flex items-baseline justify-between gap-2 text-sm">
             <span className={`flex items-center gap-1.5 font-medium ${STATE_STYLE[p.state].text}`}>
               <span className={`size-2 rounded-full ${STATE_STYLE[p.state].dot}`} />
-              {stateLabel(p.state, p.weeks_behind)}
+              {/* Behind only because of a missed test: no weeks to speak of. */}
+              {p.tests_overdue > 0 && p.behind_effort === 0 ? "Behind" : stateLabel(p.state, p.weeks_behind)}
+              {p.tests_overdue > 0 && ` · ${p.tests_overdue} test${p.tests_overdue === 1 ? "" : "s"} missed`}
             </span>
             {p.current_total > 0 && (
               <span className="text-xs text-zinc-500 tabular-nums">

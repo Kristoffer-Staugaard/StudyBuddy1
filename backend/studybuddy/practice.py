@@ -81,14 +81,16 @@ def update_practice_set(sheet_id: int, body: PracticeSetUpdate, db: Session = De
     return _out(sheet)
 
 
-@router.post("/practice-sets/{sheet_id}/problems", response_model=PracticeSetOut, status_code=201)
+@router.post("/sheets/{sheet_id}/problems", response_model=SheetOut, status_code=201)
 def add_problem(sheet_id: int, db: Session = Depends(get_session)):
-    """A new, empty problem at the end, numbered after the last one."""
-    sheet = _practice_set(db, sheet_id)
+    """A new, empty problem (practice set) or question (test) at the end, numbered after the last."""
+    sheet = db.scalar(select(Sheet).options(selectinload(Sheet.exercises)).where(Sheet.id == sheet_id))
+    if sheet is None or sheet.kind not in ("practice", "test"):
+        raise HTTPException(404, f"Unknown practice set or test {sheet_id}")
     sort = max((e.sort for e in sheet.exercises), default=0) + 1
     sheet.exercises.append(Exercise(label=_next_label(sheet), sort=sort))
     db.commit()
-    return _out(sheet)
+    return sheet
 
 
 # --- Screenshots in a problem's text ----------------------------------------------------------

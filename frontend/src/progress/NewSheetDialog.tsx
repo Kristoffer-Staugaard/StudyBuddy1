@@ -1,5 +1,5 @@
-// Add a sheet that has no PDF: a quiz, an e-test, a hand-in announced on itslearning, or
-// "book exercises 2.1–2.5". (Sheets with a PDF are created by uploading it.)
+// Add a sheet that has no PDF: a hand-in announced on itslearning, "book exercises 2.1–2.5", or
+// (from the Tests page) an itslearning test. (Sheets with a PDF are created by uploading it.)
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
@@ -33,7 +33,7 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
         course_id: courseId!,
         title: title.trim(),
         kind,
-        ...(kind === "graded"
+        ...(dated
           ? { due_at: due, weight_pct: weight ? Number(weight) : null, ai_policy: policy }
           : { week_start: week! }),
       }),
@@ -42,7 +42,7 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
         queryClient.invalidateQueries({ queryKey: ["sheets", sheet.course_id] }),
         queryClient.invalidateQueries({ queryKey: ["progress", sem.slug] }),
       ]);
-      toast(`Added “${sheet.title}”`);
+      toast(`Added ${sheet.kind === "test" ? "the test " : ""}“${sheet.title}”`);
       onClose();
     },
   });
@@ -53,7 +53,8 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const valid = courseId !== null && title.trim() && (kind === "graded" ? due : week);
+  const dated = kind === "graded" || kind === "test";
+  const valid = courseId !== null && title.trim() && (dated ? due : week);
 
   return (
     <div
@@ -71,10 +72,15 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
         className="w-full max-w-lg space-y-4 rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl dark:bg-zinc-900"
       >
         <h2 id="new-sheet-title" className="font-semibold">
-          {kind === "graded" ? "Add a deadline" : "Add a sheet without a PDF"}
+          {kind === "test" ? "Add an itslearning test" : kind === "graded" ? "Add a deadline" : "Add a sheet without a PDF"}
         </h2>
+        {kind === "test" && (
+          <p className="text-sm text-zinc-500">
+            It counts as behind if it isn't done by the deadline. Type or paste its questions in afterwards to work on them here.
+          </p>
+        )}
 
-        <div className="flex rounded-lg bg-zinc-100 p-1 text-sm dark:bg-zinc-800">
+        <div className={`flex rounded-lg bg-zinc-100 p-1 text-sm dark:bg-zinc-800 ${kind === "test" ? "hidden" : ""}`}>
           {(["exercise", "graded"] as SheetKind[]).map((k) => (
             <button
               key={k}
@@ -82,7 +88,7 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
               onClick={() => setKind(k)}
               className={`flex-1 rounded-md py-1 ${kind === k ? "bg-white shadow-sm dark:bg-zinc-950" : "text-zinc-500"}`}
             >
-              {k === "graded" ? "Graded (hand-in, quiz, e-test)" : "Exercises"}
+              {k === "graded" ? "Graded hand-in" : "Exercises"}
             </button>
           ))}
         </div>
@@ -97,14 +103,14 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
             autoFocus
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder={kind === "graded" ? "e.g. Home assignment 1, Quiz 3" : "e.g. Book exercises 2.1–2.5"}
+            placeholder={kind === "test" ? "e.g. Mandatory Test 2" : kind === "graded" ? "e.g. Home assignment 1" : "e.g. Book exercises 2.1–2.5"}
             className={inputClass}
           />
         </Labelled>
 
-        {kind === "graded" ? (
+        {dated ? (
           <div className="grid gap-3 sm:grid-cols-[1.5fr_0.7fr_1fr]">
-            <Labelled label="Due">
+            <Labelled label={kind === "test" ? "Deadline" : "Due"}>
               <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={inputClass} />
             </Labelled>
             <Labelled label="Weight %">

@@ -20,7 +20,7 @@ export function DeadlineList({ deadlines, courses, slug, today }: Props) {
   if (deadlines.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-zinc-300 p-4 text-sm text-zinc-500 dark:border-zinc-700">
-        No graded work yet. Add hand-ins, quizzes and e-tests so they show up here with their deadlines.
+        No graded hand-ins yet. Add them so they show up here with their deadlines (tests are on the Tests page).
       </p>
     );
   }

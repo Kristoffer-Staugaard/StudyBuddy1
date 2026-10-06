@@ -157,7 +157,7 @@ class SheetOut(BaseModel):
 
 
 class SheetCreate(BaseModel):
-    """A sheet without a PDF: a quiz, an e-test, or "book exercises 2.1–2.5"."""
+    """A sheet without a PDF: a hand-in, an itslearning test, or "book exercises 2.1–2.5"."""
 
     course_id: int
     title: str = Field(min_length=1, max_length=256)
@@ -233,6 +233,7 @@ class ProblemImageOut(BaseModel):
 
 class CourseProgressOut(BaseModel):
     course_id: int
+    tests_overdue: int = 0  # past their deadline and not done: these make the course "behind"
     state: State
     expected_effort: float
     done_effort: float
@@ -252,6 +253,7 @@ class DeadlineOut(BaseModel):
     due_at: datetime
     weight_pct: float | None
     status: Status
+    ai_policy: AiPolicy
     exercises_total: int
     exercises_done: int
 
@@ -262,7 +264,8 @@ class ProgressOut(BaseModel):
     overall_state: State
     overall_weeks_behind: float | None
     courses: list[CourseProgressOut]
-    deadlines: list[DeadlineOut]
+    deadlines: list[DeadlineOut]  # hand-ins
+    tests: list[DeadlineOut]  # itslearning tests, by deadline
 
 
 # --- Answers -------------------------------------------------------------------------------

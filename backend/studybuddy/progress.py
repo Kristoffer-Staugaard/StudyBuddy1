@@ -1,7 +1,8 @@
 """How far behind or ahead you are. Pure functions on plain data, no database.
 
 Rules:
-  - Only exercise sheets count (graded items have deadlines instead).
+  - Only exercise sheets count (graded items have deadlines instead; a test that's overdue and
+    not done also makes its course "behind", see sheets.semester_progress).
   - A sheet is *expected* once its week is over: on Monday of week 41, everything from week 40
     and earlier should be done. Break weeks shift nothing, they just have no sheets.
   - Work is measured in effort (S=1, M=2, L=4). Optional and skipped exercises don't count.
@@ -30,7 +31,7 @@ class ExerciseFacts:
 @dataclass(frozen=True)
 class SheetFacts:
     week_start: date
-    kind: str  # "exercise" | "graded"
+    kind: str  # "exercise" | "graded" | "test"
     status: str  # used when the sheet has no exercises
     exercises: tuple[ExerciseFacts, ...] = ()
 

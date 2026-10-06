@@ -4,7 +4,8 @@ Sheets for library PDFs (kind "sheet" or "assignment") are created and kept in s
 `sync_sheet_with_material`; standalone sheets (quizzes, book exercises) are created here.
 """
 
-from datetime import date, datetime
+from dataclasses import replace
+from datetime import date, datetime, time
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
@@ -14,7 +15,16 @@ from studybuddy import book_exercises
 from studybuddy.common import check_week, get_or_404, get_semester
 from studybuddy.db import get_session
 from studybuddy.exercise_spec import SpecError, parse_exercise_spec
-from studybuddy.models import SHEET_KIND_FOR_MATERIAL, AnswerRevision, Course, Exercise, Material, Sheet, StatusEvent
+from studybuddy.models import (
+    GRADED_KINDS,
+    SHEET_KIND_FOR_MATERIAL,
+    AnswerRevision,
+    Course,
+    Exercise,
+    Material,
+    Sheet,
+    StatusEvent,
+)
 from studybuddy.progress import ExerciseFacts, SheetFacts, course_progress, overall_weeks_behind
 from studybuddy.schemas import (
     CourseProgressOut,
@@ -94,7 +104,7 @@ def course_sheets(course_id: int, db: Session = Depends(get_session)):
     return db.scalars(
         select(Sheet)
         .options(selectinload(Sheet.exercises))
-        .where(Sheet.course_id == course_id, Sheet.kind != "practice")  # practice: its own page
+        .where(Sheet.course_id == course_id, Sheet.kind.not_in(("practice", "test")))  # their own pages
         .order_by(Sheet.week_start, Sheet.id)
     ).all()
 
@@ -104,7 +114,7 @@ def create_sheet(body: SheetCreate, db: Session = Depends(get_session)):
     course = get_or_404(db, Course, body.course_id)
     if body.kind == "practice":
         raise HTTPException(422, "Practice sets are made on the Practice page.")
-    if body.kind == "graded" and body.due_at is None:
+    if body.kind in GRADED_KINDS and body.due_at is None:
         raise HTTPException(422, "A graded item needs a due date.")
     week_start = body.week_start or (monday_of(body.due_at.date()) if body.due_at else None)
     if week_start is None:
@@ -117,8 +127,10 @@ def create_sheet(body: SheetCreate, db: Session = Depends(get_session)):
         week_start=week_start,
         due_at=body.due_at,
         weight_pct=body.weight_pct,
-        ai_policy=body.ai_policy or ("hints_only" if body.kind == "graded" else "full"),
+        ai_policy=body.ai_policy or ("hints_only" if body.kind in GRADED_KINDS else "full"),
     )
+    if body.kind == "test":
+        sheet.exercises.append(Exercise(label="1", sort=1))  # ready for the first question
     db.add(sheet)
     db.commit()
     return sheet
@@ -142,13 +154,20 @@ def update_sheet(sheet_id: int, body: SheetUpdate, db: Session = Depends(get_ses
     if body.kind and body.kind != sheet.kind:
         if "practice" in (body.kind, sheet.kind):
             raise HTTPException(409, "A practice set can't become a course sheet, or the other way round.")
+        if "test" in (body.kind, sheet.kind) and ({body.kind, sheet.kind} != {"graded", "test"} or sheet.material is not None):
+            raise HTTPException(409, "Only graded work without a PDF can become a test, or the other way round.")
         sheet.kind = body.kind
-        if body.kind == "graded" and sheet.ai_policy == "full":
+        if body.kind in GRADED_KINDS and sheet.ai_policy == "full":
             sheet.ai_policy = "hints_only"
         if sheet.material is not None:
             sheet.material.kind = "assignment" if body.kind == "graded" else "sheet"
     if "due_at" in fields:
+        if sheet.kind == "test" and body.due_at is None:
+            raise HTTPException(422, "A test needs a deadline.")
         sheet.due_at = body.due_at
+        if sheet.kind == "test":  # a test sits in the week of its deadline
+            check_week(sheet.course, monday_of(body.due_at.date()))
+            sheet.week_start = monday_of(body.due_at.date())
     if "weight_pct" in fields:
         sheet.weight_pct = body.weight_pct
     if body.ai_policy:
@@ -279,20 +298,28 @@ def semester_progress(slug: str, today: date | None = None, db: Session = Depend
         .order_by(Sheet.week_start, Sheet.id)
     ).all()
 
+    # A test you haven't done by its deadline puts its course behind (exercise sheets are measured
+    # in effort; a test is simply missed). With ?today= (time travel), as at the start of that day.
+    now = datetime.now() if today == date.today() else datetime.combine(today, time.min)
+
+    def overdue(s: Sheet) -> bool:
+        return s.kind == "test" and s.status not in ("done", "skipped") and s.due_at is not None and s.due_at < now
+
     per_course = []
     for course in sem.courses:
+        mine = [s for s in sheets if s.course_id == course.id]
         facts = [
-            SheetFacts(
-                s.week_start, s.kind, s.status,
-                tuple(ExerciseFacts(e.effort, e.status, e.optional) for e in s.exercises),
-            )
-            for s in sheets
-            if s.course_id == course.id
+            SheetFacts(s.week_start, s.kind, s.status, tuple(ExerciseFacts(e.effort, e.status, e.optional) for e in s.exercises))
+            for s in mine
         ]
-        per_course.append((course, course_progress(facts, current_start)))
+        p = course_progress(facts, current_start)
+        missed = sum(map(overdue, mine))
+        if missed:
+            p = replace(p, state="behind")
+        per_course.append((course, p, missed))
 
-    overall = overall_weeks_behind([(c.ects, p) for c, p in per_course])
-    states = {p.state for _, p in per_course}
+    overall = overall_weeks_behind([(c.ects, p) for c, p, _ in per_course])
+    states = {p.state for _, p, _ in per_course}
     overall_state = (
         "behind" if "behind" in states
         else "no_sheets" if states <= {"no_sheets"}
@@ -300,24 +327,22 @@ def semester_progress(slug: str, today: date | None = None, db: Session = Depend
         else "on_track"
     )
 
-    deadlines = []
-    for s in sheets:
-        if s.kind == "graded" and s.due_at is not None:
-            counted = [e for e in s.exercises if e.status != "skipped"]
-            deadlines.append(
-                DeadlineOut(
-                    sheet_id=s.id, course_id=s.course_id, material_id=s.material_id, title=s.title,
-                    due_at=s.due_at, weight_pct=s.weight_pct, status=s.status,
-                    exercises_total=len(counted), exercises_done=sum(e.status == "done" for e in counted),
-                )
-            )
-    deadlines.sort(key=lambda d: d.due_at)
+    def deadline(s: Sheet) -> DeadlineOut:
+        counted = [e for e in s.exercises if e.status != "skipped"]
+        return DeadlineOut(
+            sheet_id=s.id, course_id=s.course_id, material_id=s.material_id, title=s.title,
+            due_at=s.due_at, weight_pct=s.weight_pct, status=s.status, ai_policy=s.ai_policy,
+            exercises_total=len(counted), exercises_done=sum(e.status == "done" for e in counted),
+        )
+
+    dated = sorted((s for s in sheets if s.due_at is not None), key=lambda s: s.due_at)
 
     return ProgressOut(
         today=today,
         current_week_start=current_start,
         overall_state=overall_state,
         overall_weeks_behind=overall,
-        courses=[CourseProgressOut(course_id=c.id, **p.__dict__) for c, p in per_course],
-        deadlines=deadlines,
+        courses=[CourseProgressOut(course_id=c.id, tests_overdue=missed, **p.__dict__) for c, p, missed in per_course],
+        deadlines=[deadline(s) for s in dated if s.kind == "graded"],
+        tests=[deadline(s) for s in dated if s.kind == "test"],
     )

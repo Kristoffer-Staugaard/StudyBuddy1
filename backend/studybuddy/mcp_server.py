@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from studybuddy import backups, book_exercises, books, inbox, pages, sheets, storage, timetable
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
-from studybuddy.models import Course, Exercise, Material, Semester, Sheet
+from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, Semester, Sheet
 from studybuddy.schemas import ExerciseSpecIn, ExerciseUpdate
 from studybuddy.weeks import pick_current, week_containing
 
@@ -126,7 +126,7 @@ def _workspace(db: Session, sheet: Sheet, exercise: Exercise | None = None) -> s
 
 
 def _policy(sheet: Sheet | None) -> str | None:
-    if sheet is None or sheet.kind != "graded":
+    if sheet is None or sheet.kind not in GRADED_KINDS:
         return None
     if sheet.ai_policy == "no_ai":
         return f"⚠ GRADED WORK, NO AI: “{sheet.title}” is graded and AI help isn't allowed. Don't help with it."
@@ -197,13 +197,23 @@ def overview() -> str:
             if cp.state == "no_sheets":
                 state = "no exercise sheets yet"
             elif cp.state == "behind":
-                n = cp.sheets_behind
-                state = f"≈{cp.weeks_behind} weeks behind, {n} sheet{'' if n == 1 else 's'} to catch up"
+                n, t = cp.sheets_behind, cp.tests_overdue
+                parts = [f"≈{cp.weeks_behind} weeks behind, {n} sheet{'' if n == 1 else 's'} to catch up"] if n else []
+                parts += [f"{t} test{'' if t == 1 else 's'} past the deadline and not done"] if t else []
+                state = "behind: " + "; ".join(parts)
             else:
                 state = cp.state.replace("_", " ")
             this_week = f", this week's sheets {round(100 * cp.current_done / cp.current_total)}% done" if cp.current_total else ""
             language = " / ".join(LANGUAGES.get(code, code) for code in c.language.split("/"))
             lines.append(f"- {c.code} {c.name} ({c.ects:g} ECTS, taught in {language}): {state}{this_week}")
+        open_tests = [d for d in p.tests if d.status not in ("done", "skipped")]
+        if open_tests:
+            lines += ["", "Tests on itslearning, not done yet:"]
+            for d in open_tests[:8]:
+                c = next(c for c in sem.courses if c.id == d.course_id)
+                policy = {"no_ai": "NO AI", "hints_only": "hints only", "full": "full help"}[d.ai_policy]
+                late = " — PAST THE DEADLINE" if d.due_at.date() < today else ""
+                lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy}){late}")
         open_deadlines = [d for d in p.deadlines if d.status != "done" and d.due_at.date() >= today]
         if open_deadlines:
             lines += ["", "Upcoming deadlines:"]
@@ -254,11 +264,11 @@ def list_sheets(course: str, which: Literal["open", "all"] = "open") -> str:
         for s in rows:
             counted = [e for e in s.exercises if not e.optional and e.status != "skipped"]
             done = sum(e.status == "done" for e in counted)
-            finished = s.status == "done" if (s.kind == "graded" or not s.exercises) else done >= len(counted)
+            finished = s.status == "done" if (s.kind in GRADED_KINDS or not s.exercises) else done >= len(counted)
             if which == "open" and finished:
                 continue
             progress = f"{done}/{len(counted)} exercises done" if s.exercises else ("done" if s.status == "done" else "not split into exercises")
-            graded = f", GRADED due {s.due_at:%-d %b %H:%M}" if s.kind == "graded" and s.due_at else ""
+            graded = f", {'TEST' if s.kind == 'test' else 'GRADED'} due {s.due_at:%-d %b %H:%M}" if s.kind in GRADED_KINDS and s.due_at else ""
             lines.append(f"- sheet {s.id}: “{s.title}”, {_week(c.semester, s.week_start)}, {progress}{graded}")
         if len(lines) == 1:
             lines.append("(nothing open)" if which == "open" else "(no sheets)")
@@ -297,6 +307,8 @@ def get_sheet(sheet_id: int) -> str:
                 if ref.get("found"):
                     extra += f" · book {ref['number']}, p. {ref['page']}"
                 lines.append(f"- {e.label} (exercise {e.id}): {_status(e.status, e.confidence)}{extra}")
+                if e.prompt_md.strip() and s.ai_policy != "no_ai":
+                    lines.append(f"  Question text (written or pasted in by the user):\n{e.prompt_md}")
             db.commit()  # keep the looked-up book locations
         else:
             lines.append(f"Not split into exercises (status: {_status(s.status, s.confidence)}).")
@@ -409,7 +421,7 @@ def read_pages(material_id: int, pages_spec: str = "1-3", as_images: bool = Fals
     tables whose text extraction looks garbled. At most 12 pages (4 as images) per call."""
     with _db() as db:
         m = _get(db, Material, material_id)
-        if m.sheet is not None and m.sheet.ai_policy == "no_ai" and m.sheet.kind == "graded":
+        if m.sheet is not None and m.sheet.ai_policy == "no_ai" and m.sheet.kind in GRADED_KINDS:
             return [_policy(m.sheet) or ""]
         wanted = _parse_pages(pages_spec, m.page_count)[:MAX_TEXT_PAGES]
         if not wanted:
@@ -453,7 +465,7 @@ def get_my_work(exercise_id: int) -> list[str | Image]:
         ]
         if policy := _policy(s):
             out.append(policy)
-        if e.prompt_md.strip():
+        if e.prompt_md.strip() and s.ai_policy != "no_ai":  # like read_pages: no-AI work isn't shown
             out.append(f"The problem (written or pasted in by the user):\n{e.prompt_md}")
         a = e.answer
         if a and a.notes_md.strip():
