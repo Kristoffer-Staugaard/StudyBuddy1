@@ -23,9 +23,17 @@ export function MaterialViewer() {
   return (
     <div className="space-y-5">
       <div className="space-y-2">
-        <Link to={`/s/${slug}/library`} className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
-          ← Library
-        </Link>
+        {/* Back to its course (where you usually come from), or to the library. */}
+        <div className="flex flex-wrap gap-x-4 text-sm text-zinc-500">
+          {course && (
+            <Link to={`/s/${slug}/c/${course.code}`} className="hover:text-zinc-900 dark:hover:text-white">
+              ← {course.code} · {course.name}
+            </Link>
+          )}
+          <Link to={`/s/${slug}/library`} className="hover:text-zinc-900 dark:hover:text-white">
+            {course ? "Library" : "← Library"}
+          </Link>
+        </div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <h1 className="text-xl font-semibold tracking-tight">{material.title}</h1>
           {material.sheet_id && (
