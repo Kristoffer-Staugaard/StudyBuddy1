@@ -11,6 +11,7 @@ import { SplitInput } from "../progress/SheetCard";
 import { BookPanel } from "../workspace/BookExercise";
 import { ExerciseWork } from "../workspace/ExerciseWork";
 import { usePython } from "../workspace/usePython";
+import { useR } from "../workspace/useR";
 
 export function WorkspacePage() {
   const { slug, sheetId } = useParams();
@@ -21,6 +22,7 @@ export function WorkspacePage() {
   const materials = useQuery({ queryKey: ["materials", slug], queryFn: () => api.materials(slug!) });
   const summary = useQuery({ queryKey: ["answer-summary", id], queryFn: () => api.answerSummary(id) });
   const py = usePython();
+  const r = useR(); // R only starts on the first Run
   const [pdfChoice, setPdfChoice] = useState<number | null>(null);
   const [mobilePane, setMobilePane] = useState<"pdf" | "answer">("answer");
 
@@ -94,7 +96,7 @@ export function WorkspacePage() {
               <ExercisePicker exercises={exercises} current={current} worked={worked} onSelect={select} />
               <StatusBar exercise={current} slug={slug!} courseId={course.id} sheetId={s.id} />
               {s.book_id && <BookPanel exerciseId={current.id} slug={slug!} />}
-              <ExerciseWork key={current.id} exercise={current} course={course} sheetId={s.id} slug={slug!} py={py} />
+              <ExerciseWork key={current.id} exercise={current} course={course} sheetId={s.id} slug={slug!} py={py} r={r} />
               <div className="flex justify-between border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800">
                 <button
                   disabled={index <= 0}

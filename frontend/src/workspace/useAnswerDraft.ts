@@ -11,6 +11,7 @@ export type SaveState = "idle" | "saving" | "saved" | "error";
 interface Draft {
   notes_md: string;
   code: string;
+  code_language: "python" | "r";
   code_output: string;
 }
 
@@ -26,7 +27,8 @@ export function useAnswerDraft(exerciseId: number, onSaved: (answer: Answer) => 
   // Start from the saved answer once; after that the local draft is the truth while editing.
   useEffect(() => {
     if (query.data && draft === null) {
-      setDraft({ notes_md: query.data.notes_md, code: query.data.code, code_output: query.data.code_output });
+      const { notes_md, code, code_output } = query.data;
+      setDraft({ notes_md, code, code_output, code_language: query.data.code_language === "r" ? "r" : "python" });
     }
   }, [query.data, draft]);
 

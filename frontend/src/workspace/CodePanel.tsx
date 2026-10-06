@@ -1,10 +1,16 @@
+// Write and run code for an exercise: Python (Pyodide) or R (webR). Both run in the browser.
+
 import { useState } from "react";
 
 import { CodeEditor } from "./CodeEditor";
 import { outputAsText, type usePython } from "./usePython";
 
+/** What runs the code: usePython() or useR(), one per workspace, shared by its exercises. */
+export type CodeRunner = Pick<ReturnType<typeof usePython>, "run" | "stop" | "running" | "status" | "output" | "figures">;
+
 interface Props {
-  py: ReturnType<typeof usePython>; // one Python worker shared by all exercises in the workspace
+  language: "python" | "r";
+  runner: CodeRunner;
   editorKey: number;
   code: string;
   savedOutput: string;
@@ -12,7 +18,7 @@ interface Props {
   onRan: (outputText: string) => void;
 }
 
-export function PythonPanel({ py, editorKey, code, savedOutput, onCodeChange, onRan }: Props) {
+export function CodePanel({ language, runner: py, editorKey, code, savedOutput, onCodeChange, onRan }: Props) {
   const [stdin, setStdin] = useState("");
   const [showInput, setShowInput] = useState(false);
   const [hasRun, setHasRun] = useState(false);
@@ -27,12 +33,12 @@ export function PythonPanel({ py, editorKey, code, savedOutput, onCodeChange, on
   return (
     <div className="space-y-3">
       <CodeEditor
-        key={editorKey}
-        language="python"
+        key={`${editorKey}-${language}`}
+        language={language}
         value={code}
         onChange={onCodeChange}
         onRun={run}
-        placeholder="# Write Python here, then Run (⌘↵)"
+        placeholder={`# Write ${language === "r" ? "R" : "Python"} here, then Run (⌘↵)`}
         minHeight="16rem"
       />
 
@@ -49,16 +55,18 @@ export function PythonPanel({ py, editorKey, code, savedOutput, onCodeChange, on
             ▶ Run <span className="ml-1 text-xs opacity-60">⌘↵</span>
           </button>
         )}
-        <button
-          onClick={() => setShowInput(!showInput)}
-          className="rounded-md px-2 py-1.5 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
-        >
-          {showInput ? "Hide" : "Program"} input{stdin && !showInput ? " ●" : ""}
-        </button>
+        {language === "python" && (
+          <button
+            onClick={() => setShowInput(!showInput)}
+            className="rounded-md px-2 py-1.5 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+          >
+            {showInput ? "Hide" : "Program"} input{stdin && !showInput ? " ●" : ""}
+          </button>
+        )}
         {py.status && <span className="text-xs text-zinc-500">{py.status}</span>}
       </div>
 
-      {showInput && (
+      {showInput && language === "python" && (
         <label className="block text-xs text-zinc-500">
           Lines your program reads with <code>input()</code>, one per call
           <textarea
@@ -75,7 +83,7 @@ export function PythonPanel({ py, editorKey, code, savedOutput, onCodeChange, on
   );
 }
 
-function Output({ py, hasRun, savedOutput }: { py: ReturnType<typeof usePython>; hasRun: boolean; savedOutput: string }) {
+function Output({ py, hasRun, savedOutput }: { py: CodeRunner; hasRun: boolean; savedOutput: string }) {
   // Before the first run in this session, show what the last run printed.
   if (!hasRun) {
     if (!savedOutput.trim()) return null;

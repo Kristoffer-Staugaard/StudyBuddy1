@@ -1,4 +1,4 @@
-// The answer area for one exercise: Notes (Markdown + LaTeX), Photos, Python. Mount it with
+// The answer area for one exercise: Notes, Photos, and code (Python, or R for R courses). Mount it with
 // key={exercise.id} so switching exercise saves the old one and starts fresh.
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -6,18 +6,18 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import { api, type Answer, type Course, type Exercise } from "../api";
 import { isImage, PhotosPanel } from "./PhotosPanel";
-import { PythonPanel } from "./PythonPanel";
+import { CodePanel, type CodeRunner } from "./CodePanel";
 import { NotesEditor } from "./NotesEditor";
 import { useAnswerDraft, type SaveState } from "./useAnswerDraft";
-import type { usePython } from "./usePython";
 
-type Tab = "notes" | "photos" | "python";
+type Tab = "notes" | "photos" | "code";
 
 const tabKey = (course: Course) => `studybuddy:tab:${course.code}`;
 
 function rememberedTab(course: Course): Tab | null {
   try {
-    return (localStorage.getItem(tabKey(course)) as Tab | null) ?? null;
+    const saved = localStorage.getItem(tabKey(course));
+    return saved === "python" ? "code" : ((saved as Tab | null) ?? null); // "python" before R existed
   } catch {
     return null;
   }
@@ -28,12 +28,14 @@ interface Props {
   course: Course;
   sheetId: number;
   slug: string;
-  py: ReturnType<typeof usePython>;
+  py: CodeRunner; // one Python and one R per workspace, shared by its exercises
+  r: CodeRunner;
 }
 
-export function ExerciseWork({ exercise, course, sheetId, slug, py }: Props) {
+export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) {
   const queryClient = useQueryClient();
-  const hasPython = course.editors.includes("python");
+  const hasR = course.editors.includes("r");
+  const hasCode = hasR || course.editors.includes("python");
 
   const onSaved = (answer: Answer) => {
     queryClient.setQueryData(["answer", exercise.id], answer);
@@ -47,18 +49,18 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py }: Props) {
   };
   const { answer, error, draft, update, saveState } = useAnswerDraft(exercise.id, onSaved);
 
-  // Which tab to open: where your work already is, else the last tab you used in this course,
-  // else photos for math courses and Python for programming.
+  // Which tab to open: where your work already is (code first), else the last tab you used here,
+  // else photos for math courses and code for programming.
   const [tab, setTab] = useState<Tab | null>(null);
   useEffect(() => {
     if (tab !== null || !answer) return;
     const initial: Tab =
-      answer.notes_md.trim() ? "notes"
+      answer.code.trim() ? "code" // code first: notes may only say where the code is
+      : answer.notes_md.trim() ? "notes"
       : answer.photos.length ? "photos"
-      : answer.code.trim() ? "python"
-      : rememberedTab(course) ?? (hasPython ? "python" : "photos");
-    setTab(initial === "python" && !hasPython && !answer.code.trim() ? "photos" : initial);
-  }, [answer, tab, course, hasPython]);
+      : rememberedTab(course) ?? (hasCode ? "code" : "photos");
+    setTab(initial === "code" && !hasCode && !answer.code.trim() ? "photos" : initial);
+  }, [answer, tab, course, hasCode]);
 
   const choose = (t: Tab) => {
     setTab(t);
@@ -112,10 +114,12 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py }: Props) {
   if (error) return <p className="text-sm text-rose-600">{error.message}</p>;
   if (!answer || !draft || !tab) return <p className="text-sm text-zinc-500">Loading…</p>;
 
+  // Saved code keeps its language; new code is R in R courses, else Python.
+  const language: "python" | "r" = draft.code.trim() ? draft.code_language : hasR ? "r" : "python";
   const tabs: { id: Tab; label: string }[] = [
     { id: "notes", label: "Notes" },
     { id: "photos", label: `Photos${answer.photos.length ? ` (${answer.photos.length})` : ""}` },
-    ...(hasPython || draft.code.trim() ? [{ id: "python" as Tab, label: "Python" }] : []),
+    ...(hasCode || draft.code.trim() ? [{ id: "code" as Tab, label: language === "r" ? "R" : "Python" }] : []),
   ];
 
   return (
@@ -156,13 +160,14 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py }: Props) {
         />
       )}
 
-      {tab === "python" && (
-        <PythonPanel
-          py={py}
+      {tab === "code" && (
+        <CodePanel
+          language={language}
+          runner={language === "r" ? r : py}
           editorKey={exercise.id}
           code={draft.code}
           savedOutput={draft.code_output}
-          onCodeChange={(code) => update({ code })}
+          onCodeChange={(code) => update({ code, code_language: language })}
           onRan={(output) => update({ code_output: output }, true)}
         />
       )}

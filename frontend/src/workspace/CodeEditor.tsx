@@ -1,8 +1,9 @@
-// Thin React wrapper around CodeMirror 6, used for both Markdown notes and code.
+// Thin React wrapper around CodeMirror 6, for code (Python and R).
 // Give it a `key` per exercise: switching exercises then starts a fresh editor (and undo history).
 
-import { markdown } from "@codemirror/lang-markdown";
+import { StreamLanguage } from "@codemirror/language";
 import { python } from "@codemirror/lang-python";
+import { r } from "@codemirror/legacy-modes/mode/r";
 import { EditorState, Prec } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap, placeholder as placeholderExt } from "@codemirror/view";
@@ -12,7 +13,7 @@ import { useEffect, useRef } from "react";
 interface Props {
   value: string;
   onChange: (value: string) => void;
-  language: "markdown" | "python";
+  language: "python" | "r";
   onRun?: () => void; // Cmd/Ctrl+Enter
   placeholder?: string;
   minHeight?: string;
@@ -36,7 +37,7 @@ export function CodeEditor({ value, onChange, language, onRun, placeholder, minH
         doc: value,
         extensions: [
           basicSetup,
-          language === "python" ? python() : [markdown(), EditorView.lineWrapping],
+          language === "python" ? python() : StreamLanguage.define(r),
           Prec.highest(keymap.of([{ key: "Mod-Enter", run: () => (onRunRef.current?.(), !!onRunRef.current) }])),
           EditorView.updateListener.of((u) => u.docChanged && onChangeRef.current(u.state.doc.toString())),
           placeholder ? placeholderExt(placeholder) : [],

@@ -18,3 +18,6 @@ frontend/dist/
 
 .DS_Store
 *.tsbuildinfo
+
+# Generated: R for the browser, copied from node_modules/webr by `npm install`
+frontend/public/webr/
