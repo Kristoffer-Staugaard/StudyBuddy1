@@ -12,7 +12,8 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 
 def alembic(data_dir: Path, *args: str) -> None:
-    env = {**os.environ, "STUDYBUDDY_DATA_DIR": str(data_dir)}
+    # Its own data and backup folders: never the real database or the real backups.
+    env = {**os.environ, "STUDYBUDDY_DATA_DIR": str(data_dir), "STUDYBUDDY_BACKUP_DIR": str(data_dir / "backups")}
     subprocess.run([sys.executable, "-m", "alembic", *args], cwd=BACKEND, env=env, check=True, capture_output=True)
 
 
@@ -41,3 +42,13 @@ def test_upgrading_keeps_every_row(tmp_path):
     assert counts == {"course": 1, "sheet": 1, "exercise": 1, "answer": 1}
     assert db.execute("SELECT notes_md FROM answer").fetchone() == ("my proof",)
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_a_backup_is_made_before_updating_an_existing_database(tmp_path):
+    alembic(tmp_path, "upgrade", "head")  # a new database: nothing to back up
+    assert not (tmp_path / "backups").exists()
+
+    alembic(tmp_path, "downgrade", "0008")
+    alembic(tmp_path, "upgrade", "head")
+    [backup] = (tmp_path / "backups" / "daily").glob("*.zip")
+    assert backup.name.endswith("-before-migration.zip")

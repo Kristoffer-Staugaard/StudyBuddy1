@@ -24,7 +24,7 @@ from mcp_types import ToolAnnotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from studybuddy import book_exercises, books, inbox, pages, sheets, storage, timetable
+from studybuddy import backups, book_exercises, books, inbox, pages, sheets, storage, timetable
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 from studybuddy.models import Course, Exercise, Material, Semester, Sheet
@@ -512,4 +512,5 @@ def check_my_work(course: str, exercise: str) -> str:
 
 
 if __name__ == "__main__":
+    backups.start_schedule()  # Claude Desktop runs this even when the web app is closed
     server.run()

@@ -2,10 +2,17 @@
 
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/studybuddy/config.py -> repo root is two levels up from this package
 REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _default_backup_dir() -> str:
+    """iCloud Drive when there is one (so a copy exists off this Mac), else the home folder."""
+    icloud = Path.home() / "Library" / "Mobile Documents" / "com~apple~CloudDocs"
+    return str((icloud if icloud.is_dir() else Path.home()) / "StudyBuddy Backups")
 
 
 class Settings(BaseSettings):
@@ -25,6 +32,9 @@ class Settings(BaseSettings):
     # Anyone with it can read the calendar: keep it here in .env, never in git.
     itslearning_calendar: str = ""
     timezone: str = "Europe/Copenhagen"  # for class times and week boundaries
+    # Daily backups (see studybuddy.backups); "" switches them off.
+    backup_dir: str = Field(default_factory=_default_backup_dir)
+    backup_keep: int = 30  # how many to keep (one a day, so about a month)
 
     @property
     def db_url(self) -> str:

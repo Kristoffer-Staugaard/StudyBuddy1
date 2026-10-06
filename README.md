@@ -27,6 +27,8 @@ Open http://localhost:5173. `make help` lists every command.
 
 **AI tutor (Claude Desktop, uses your Claude plan, no API key):** run `make mcp-install` once, then quit and reopen Claude Desktop. In any chat Claude can now use StudyBuddy's tools: see where you stand, read your sheets, slides and textbook pages (handwritten pages as images), search the material, read your saved answers and photos, mark exercises done and split new sheets. Start from the "+" menu → StudyBuddy prompts (*Study session*, *Help with an exercise*, *Check my work*), or just ask. Graded items marked *hints only* / *no AI* are enforced in what the tools return. Links point at http://localhost:5173 (set `STUDYBUDDY_APP_URL` in `.env` if you use `make start`).
 
+**Backups:** once a day (when the app or the tutor starts, and hourly while they run) StudyBuddy zips the database (progress, notes, code) and your answer photos into *iCloud Drive/StudyBuddy Backups* and keeps the newest 30; course PDFs are kept there as one up-to-date copy. A backup is also made before every database update. The dashboard's last line shows when the last one was made (amber if they stop). `make backup` makes one now; `make restore` lists them and `make restore BACKUP=2026-10-06` restores one (with the app and Claude Desktop closed; your current data is moved to `data/before-restore-…`, not deleted). Change the folder with `STUDYBUDDY_BACKUP_DIR` in `.env`.
+
 **Teach the guesser:** if PDFs from a course rarely mention its code, add the names they do mention (Danish course name, textbook, sibling course codes) to `aliases` for that course in the semester file and re-run `make import-semester`. Filter the library by a course first and files without a course code default to that course.
 
 **Time travel** (for testing date logic): add `?today=YYYY-MM-DD` to the URL, e.g. `http://localhost:5173/?today=2026-10-14` shows fall break.
@@ -38,6 +40,8 @@ backend/studybuddy/   FastAPI app (Python)
   main.py             app entry; serves the API under /api (and the built frontend)
   api.py              semester endpoints
   materials.py        upload → review → library endpoints (list, view, edit, delete)
+  backups.py          daily backups (database + photos zipped, PDFs copied) and the dashboard's status
+  restore.py          `make restore`: list or restore a backup
   inbox.py            the Inbox: new course PDFs/zips in Downloads (fingerprints vs. the library)
   timetable.py        class timetable from the itslearning calendar feed (iCal)
   guess.py            guesses course/week/type for an uploaded PDF (pure functions, unit-tested)

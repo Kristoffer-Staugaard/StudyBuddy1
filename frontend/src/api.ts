@@ -294,6 +294,15 @@ export interface Timetable extends TimetableStatus {
   sessions: ClassSession[];
 }
 
+export interface BackupStatus {
+  enabled: boolean;
+  folder: string | null; // as in Finder, e.g. "iCloud Drive/StudyBuddy Backups"
+  last_backup_at: string | null; // local time, no zone
+  count: number;
+  error: string | null; // why the last attempt failed
+  stale: boolean; // none yet, or the newest is over two days old
+}
+
 export interface InboxSkip {
   sha256: string;
   filename: string;
@@ -413,6 +422,7 @@ export const api = {
   timetable: (slug: string, week: string) => request<Timetable>(`/semesters/${slug}/timetable?week=${week}`),
   syncTimetable: () => request<TimetableStatus>("/timetable/sync", { method: "POST" }),
   nextClass: (courseId: number) => request<ClassSession | null>(`/courses/${courseId}/next-class`),
+  backupStatus: () => request<BackupStatus>("/backup"),
   exerciseInBook: (exerciseId: number) => request<BookExercise>(`/exercises/${exerciseId}/book`),
 };
 

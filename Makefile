@@ -4,7 +4,7 @@ PY      := backend/.venv/bin/python
 ALEMBIC := backend/.venv/bin/alembic -c backend/alembic.ini
 FILE    ?= semesters/2026-autumn.toml
 
-.PHONY: help setup dev test migrate migration import-semester build start mcp-install
+.PHONY: help setup dev test migrate migration import-semester build start mcp-install backup restore
 
 help:
 	@awk -F':.*## ' '/^[a-z-]+:.*## /{printf "  make %-16s %s\n", $$1, $$2}' Makefile
@@ -41,3 +41,9 @@ start: build migrate ## Run the built app as one process on http://localhost:800
 
 mcp-install: ## Add StudyBuddy as a tutor to Claude Desktop (backs up your config first)
 	$(PY) scripts/install_mcp.py $(ARGS)
+
+backup: ## Back up the database and photos now (also happens daily by itself)
+	$(PY) -c "from studybuddy.backups import backup_now; print(backup_now())"
+
+restore: ## List backups, or restore one: make restore BACKUP=2026-10-06
+	$(PY) -m studybuddy.restore $(BACKUP)

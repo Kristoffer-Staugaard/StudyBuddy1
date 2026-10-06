@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from studybuddy import answers, api, book_exercises, inbox, materials, pages, sheets, storage, timetable
+from studybuddy import answers, api, backups, book_exercises, inbox, materials, pages, sheets, storage, timetable
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 
@@ -17,6 +17,7 @@ async def lifespan(_app: FastAPI):
     with SessionLocal() as db:
         answers.collect_orphan_photos(db)  # photos of exercises that were deleted
         pages.ensure_index(db)  # make PDFs searchable that aren't yet (first run: all of them)
+    backups.start_schedule()  # a backup if the last is a day old, checked hourly
     yield
 
 
@@ -28,6 +29,7 @@ app.include_router(answers.router, prefix="/api")
 app.include_router(inbox.router, prefix="/api")
 app.include_router(timetable.router, prefix="/api")
 app.include_router(book_exercises.router, prefix="/api")
+app.include_router(backups.router, prefix="/api")
 
 # In dev, Vite serves the frontend on :5173. After `make build`, this process serves it too,
 # so the whole app runs from a single command on :8000.
