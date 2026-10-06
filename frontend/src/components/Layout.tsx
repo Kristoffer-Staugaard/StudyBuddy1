@@ -21,6 +21,8 @@ export function Layout() {
 
 // Wide screens: the sidebar on the left (a slim rail while working on an exercise).
 // Phones: a top bar whose menu button opens the same sidebar as a drawer.
+// The exercise view fills the window exactly and the page itself never scrolls: the sheet and
+// your answer each scroll on their own (otherwise scrolling one moved both).
 function Shell() {
   const slug = useMatch("/s/:slug/*")?.params.slug;
   const workspace = !!useMatch("/s/:slug/w/*");
@@ -29,8 +31,8 @@ function Shell() {
   useEffect(() => setMenuOpen(false), [pathname]); // a link in the drawer was followed
 
   return (
-    <div className="min-h-screen lg:flex">
-      <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-zinc-800 bg-[#0f131a] px-1.5 py-1 lg:hidden">
+    <div className={workspace ? "flex h-dvh flex-col overflow-hidden lg:flex-row" : "min-h-screen lg:flex"}>
+      <header className="sticky top-0 z-20 flex shrink-0 items-center gap-1 border-b border-zinc-800 bg-[#0f131a] px-1.5 py-1 lg:hidden">
         {slug && (
           <button
             onClick={() => setMenuOpen(true)}
@@ -58,8 +60,8 @@ function Shell() {
       )}
       {slug && menuOpen && <Drawer slug={slug} onClose={() => setMenuOpen(false)} />}
 
-      <main className="min-w-0 flex-1">
-        <div className={workspace ? "px-4 py-4" : "mx-auto max-w-6xl px-4 py-6 lg:px-8 lg:py-7"}>
+      <main className={workspace ? "flex min-h-0 min-w-0 flex-1 flex-col" : "min-w-0 flex-1"}>
+        <div className={workspace ? "flex min-h-0 flex-1 flex-col px-4 pt-3 pb-3" : "mx-auto max-w-6xl px-4 py-6 lg:px-8 lg:py-7"}>
           <Outlet />
         </div>
       </main>

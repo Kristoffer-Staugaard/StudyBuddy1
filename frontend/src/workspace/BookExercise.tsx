@@ -12,7 +12,7 @@ const RENDER_SCALE = 2.5; // the backend renders book pages at 2.5× (PDF points
 const SHOW_SCALE = 1.4; // shown a bit larger than the printed page: easier to read on screen
 const HIDDEN_KEY = "studybuddy:book-panel-hidden";
 
-function bookQuery(exerciseId: number) {
+export function bookQuery(exerciseId: number) {
   return {
     queryKey: ["book-exercise", exerciseId],
     queryFn: () => api.exerciseInBook(exerciseId),
@@ -61,12 +61,36 @@ export function BookPanel({ exerciseId, slug }: { exerciseId: number; slug: stri
   );
 }
 
-function BookBody({ book }: { book: BookExercise }) {
+/** The exercise cut out of the book, filling the workspace's left side. */
+export function BookView({ exerciseId, slug }: { exerciseId: number; slug: string }) {
+  const { data: book } = useQuery(bookQuery(exerciseId));
+  if (!book) return <p className="p-3 text-sm text-zinc-500">Finding it in the book…</p>;
+  if (!book.applies) return null;
+  return (
+    <div className="space-y-3 p-2">
+      <p className="text-sm text-zinc-400">
+        {heading(book)}
+        {book.page && book.material_id && (
+          <>
+            {" · "}
+            <Link to={`/s/${slug}/m/${book.material_id}#page=${book.page}`} className="text-zinc-300 hover:text-white">
+              Open the page ↗
+            </Link>
+          </>
+        )}
+      </p>
+      <BookBody book={book} bare />
+    </div>
+  );
+}
+
+function BookBody({ book, bare = false }: { book: BookExercise; bare?: boolean }) {
+  const frame = bare ? "" : "border-t border-zinc-200 px-4 py-3 dark:border-zinc-800";
   if (!book.found) {
-    return <p className="border-t border-zinc-200 px-4 py-3 text-sm text-zinc-500 dark:border-zinc-800">{book.message}</p>;
+    return <p className={`text-sm text-zinc-500 ${frame}`}>{book.message}</p>;
   }
   return (
-    <div className="space-y-2 border-t border-zinc-200 px-4 py-3 dark:border-zinc-800">
+    <div className={`space-y-2 ${frame}`}>
       {(book.parts || book.starred || book.note) && (
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
           {book.parts && <span className="font-medium">Do parts {[...book.parts].join(", ")}</span>}

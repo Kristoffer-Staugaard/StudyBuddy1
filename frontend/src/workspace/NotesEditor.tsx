@@ -4,7 +4,7 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import "katex/dist/katex.min.css";
 
@@ -237,7 +237,8 @@ function Toolbar(props: {
   const run = (f: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>) => f(editor.chain().focus()).run();
 
   return (
-    <div className="space-y-1.5">
+    // Sticks to the top while the answer scrolls, so it's always in reach.
+    <div className="sticky top-0 z-10 -mx-1 bg-zinc-950/95 px-1 py-1 backdrop-blur">
       <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-1">
         <Tool label="Undo (⌘Z)" onClick={() => run((c) => c.undo())} disabled={!state.canUndo}>↶</Tool>
         <Tool label="Redo (⌘⇧Z)" onClick={() => run((c) => c.redo())} disabled={!state.canRedo}>↷</Tool>
@@ -276,21 +277,48 @@ function Toolbar(props: {
             🖼 Picture
           </Tool>
         )}
+        <SymbolsMenu editor={editor} />
       </div>
-      <div className="flex flex-wrap gap-0.5" aria-label="Symbols">
-        {SYMBOLS.map((s) => (
-          <button
-            key={s}
-            type="button"
-            title={`Insert ${s}`}
-            onMouseDown={(e) => e.preventDefault()} // keep the cursor where it is
-            onClick={() => editor.chain().focus().insertContent(s).run()}
-            className="min-w-7 rounded px-1.5 py-0.5 text-sm text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
-          >
-            {s}
-          </button>
-        ))}
-      </div>
+    </div>
+  );
+}
+
+/** ¬ ∧ ∨ ⇒ … typed straight into the text, from a small menu (stays open for several). */
+function SymbolsMenu({ editor }: { editor: Editor }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return (
+    <div ref={box} className="relative">
+      <Tool label="Insert a symbol: ¬ ∧ ∨ ⇒ ∀ ∃ ∈ …" active={open} onClick={() => setOpen(!open)}>
+        ¬∧ Symbols ▾
+      </Tool>
+      {open && (
+        <div className="absolute top-full right-0 z-20 mt-1 grid w-64 grid-cols-7 gap-0.5 rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl" aria-label="Symbols">
+          {SYMBOLS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              title={`Insert ${s}`}
+              onMouseDown={(e) => e.preventDefault()} // keep the cursor where it is
+              onClick={() => editor.chain().focus().insertContent(s).run()}
+              className="h-8 rounded text-sm text-zinc-200 hover:bg-zinc-800"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
