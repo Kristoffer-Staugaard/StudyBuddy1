@@ -128,7 +128,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
   ];
 
   return (
-    <div onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()} onDrop={onDrop} className="space-y-3">
+    <div onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()} onDrop={onDrop} className="flex flex-1 flex-col gap-3">
       <div className="flex items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800">
         <div role="tablist" className="flex gap-1">
           {tabs.map((t) => (
@@ -150,7 +150,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
         <SaveIndicator state={saveState} />
       </div>
 
-      {tab === "notes" && <NotesEditor markdown={draft.notes_md} onChange={(notes_md) => update({ notes_md })} />}
+      {tab === "notes" && <NotesEditor fill markdown={draft.notes_md} onChange={(notes_md) => update({ notes_md })} />}
 
       {tab === "photos" && (
         <PhotosPanel

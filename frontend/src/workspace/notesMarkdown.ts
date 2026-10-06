@@ -3,11 +3,11 @@
 // notes) and older notes keep working. Only formatting Markdown can hold is offered: no
 // underline, colours or fonts.
 
-import type { Editor } from "@tiptap/core";
+import { InputRule, type Editor } from "@tiptap/core";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
-import { TaskItem, TaskList } from "@tiptap/extension-list";
+import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
@@ -49,6 +49,94 @@ const NotesBlockMath = BlockMath.extend({
   },
 });
 
+// Numbered lists in any of the usual styles: 1. 1) a. a) A. A) i. Stored as those markers in the
+// Markdown ("a) first", "b) second"), which reads naturally for the tutor too. TipTap reads letters
+// and roman numerals but forgets whether the marker ended in "." or ")"; `delimiter` keeps that.
+export type ListType = "1" | "a" | "A" | "i";
+export type ListDelimiter = "." | ")";
+
+const NotesOrderedList = OrderedList.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      delimiter: {
+        default: ".",
+        parseHTML: (element: HTMLElement) => (element.getAttribute("data-delimiter") === ")" ? ")" : "."),
+        // Also the style as data-style ("a)", "A.", …) for the list's look: CSS can't tell
+        // type="a" from type="A" in Chrome (no case-sensitive attribute selectors there).
+        renderHTML: (attrs: { delimiter?: string; type?: string | null }) => ({
+          ...(attrs.delimiter === ")" ? { "data-delimiter": ")" } : {}),
+          "data-style": `${attrs.type ?? "1"}${attrs.delimiter === ")" ? ")" : "."}`,
+        }),
+      },
+    };
+  },
+  parseMarkdown(token, helpers) {
+    const node = OrderedList.config.parseMarkdown!.call(this, token, helpers) as { attrs?: Record<string, unknown> };
+    // The list's own text starts with its first marker (nested lists too): "a) …"
+    if (token.raw?.match(/^\s*[0-9a-zA-Z]+([.)])/)?.[1] === ")") node.attrs = { ...node.attrs, delimiter: ")" };
+    return node as never;
+  },
+  renderMarkdown(node, h, ctx) {
+    const out = OrderedList.config.renderMarkdown!.call(this, node, h, ctx) as string;
+    if (node.attrs?.delimiter !== ")") return out;
+    // The items are rendered as "a. …" (the list item doesn't know the delimiter): at the start of
+    // a line only the items' own markers sit there; their content is indented below them.
+    return out.replace(/^([0-9a-zA-Z]+)\. /gm, "$1) ");
+  },
+  addInputRules() {
+    // "1. " is TipTap's own; also "1) ", "a. ", "a) ", "A. ", "A) " at the start of a line.
+    const rules = this.parent?.() ?? [];
+    const styles: { find: RegExp; type: ListType; delimiter: ListDelimiter }[] = [
+      { find: /^1\)\s$/, type: "1", delimiter: ")" },
+      { find: /^a\.\s$/, type: "a", delimiter: "." },
+      { find: /^a\)\s$/, type: "a", delimiter: ")" },
+      { find: /^A\.\s$/, type: "A", delimiter: "." },
+      { find: /^A\)\s$/, type: "A", delimiter: ")" },
+    ];
+    return [
+      ...rules,
+      ...styles.map(
+        ({ find, type, delimiter }) =>
+          new InputRule({
+            find,
+            handler: ({ state, range, chain }) => {
+              // Only in a plain paragraph (find starts with ^: the marker is all that's typed in it).
+              const $from = state.doc.resolve(range.from);
+              for (let depth = $from.depth; depth > 0; depth--) if ($from.node(depth).type.name === "listItem") return null;
+              chain().deleteRange(range).toggleOrderedList().command(setListStyle(type, delimiter)).run();
+            },
+          }),
+      ),
+    ];
+  },
+});
+
+/** A command that gives the numbered list around the cursor this style (the innermost one). */
+export function setListStyle(type: ListType, delimiter: ListDelimiter) {
+  return ({ tr }: { tr: import("@tiptap/pm/state").Transaction }) => {
+    const $from = tr.selection.$from;
+    for (let depth = $from.depth; depth > 0; depth--) {
+      const node = $from.node(depth);
+      if (node.type.name === "orderedList") {
+        tr.setNodeMarkup($from.before(depth), undefined, { ...node.attrs, type: type === "1" ? null : type, delimiter });
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
+/** The style of the numbered list around the cursor, or null outside one. */
+export function listStyleAt(editor: Editor): { type: ListType; delimiter: ListDelimiter } | null {
+  const $from = editor.state.selection.$from;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name === "orderedList") return { type: (node.attrs.type as ListType | null) ?? "1", delimiter: node.attrs.delimiter === ")" ? ")" : "." };
+  }
+  return null;
+}
+
 export type EquationKind = "inline" | "block";
 
 export interface NotesOptions {
@@ -67,7 +155,9 @@ export function notesExtensions(options: NotesOptions = {}) {
       codeBlock: false, // the coloured one below
       link: { openOnClick: false, autolink: true },
       heading: { levels: [1, 2, 3, 4] },
+      orderedList: false, // the one below, with list styles
     }),
+    NotesOrderedList,
     CodeBlockLowlight.configure({ lowlight }),
     ...(options.images ? [Image] : []),
     TableKit.configure({ table: { resizable: false } }),

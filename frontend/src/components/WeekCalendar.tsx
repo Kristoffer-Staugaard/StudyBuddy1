@@ -8,6 +8,7 @@ import { Link } from "react-router";
 
 import { api, type ClassSession, type Course, type SemesterDetail, type SessionKind, type Week } from "../api";
 import { parseDate } from "../dates";
+import { ScrollRow } from "./ScrollRow";
 
 export const SESSION_KIND: Record<SessionKind, string> = { lecture: "Lecture", exercise_class: "Exercise class", lab: "Lab", other: "Class" };
 const HOUR = 34; // px per hour in the calendar
@@ -126,7 +127,7 @@ function WeekPicker({ weeks, today, selected, onPick }: { weeks: Week[]; today: 
   const shown = weeks.filter((w) => w.kind !== "exam");
   const exams = weeks.find((w) => w.kind === "exam");
   return (
-    <div className="-mx-1 flex gap-[3px] overflow-x-auto px-1 py-1" role="group" aria-label="Semester weeks: pick one to show it">
+    <ScrollRow className="-mx-1 gap-[3px] px-1 py-1" role="group" label="Semester weeks: pick one to show it">
       {shown.map((w) => {
         const current = w.start === currentMonday;
         const past = w.start < currentMonday;
@@ -157,7 +158,7 @@ function WeekPicker({ weeks, today, selected, onPick }: { weeks: Week[]; today: 
           Exams
         </button>
       )}
-    </div>
+    </ScrollRow>
   );
 }
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 
 import { api, materialFileUrl, type Confidence, type Exercise, type ExerciseUpdate, type Material, type Status } from "../api";
+import { ScrollRow } from "../components/ScrollRow";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { inputClass } from "../components/Fields";
 import { PdfViewer } from "../components/PdfViewer";
@@ -123,7 +124,9 @@ export function WorkspacePage() {
         </section>
 
         <section aria-label="Your answer" className={`min-h-0 min-w-0 flex-1 flex-col ${mobilePane === "answer" ? "flex" : "hidden lg:flex"}`}>
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+            {/* At least as tall as the pane, so the notes or code editor can fill what's left. */}
+            <div className="flex min-h-full flex-col gap-4">
             {exercises.length === 0 ? (
               own ? (
                 <AddProblem sheetId={s.id} onAdded={select} noun={noun} />
@@ -171,6 +174,7 @@ export function WorkspacePage() {
                 </div>
               </>
             )}
+            </div>
           </div>
         </section>
       </div>
@@ -262,7 +266,7 @@ function ExercisePicker(props: { exercises: Exercise[]; current: Exercise; worke
     currentRef.current?.scrollIntoView({ inline: "nearest", block: "nearest" }); // (returns a Promise: not the cleanup)
   }, [props.current.id]);
   return (
-    <div className="-my-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 py-1.5" role="tablist" aria-label="Exercises">
+    <ScrollRow className="-my-1 gap-1.5 px-1 py-1.5" role="tablist" label="Exercises">
       {props.exercises.map((e) => (
         <button
           key={e.id}
@@ -280,7 +284,7 @@ function ExercisePicker(props: { exercises: Exercise[]; current: Exercise; worke
           )}
         </button>
       ))}
-    </div>
+    </ScrollRow>
   );
 }
 

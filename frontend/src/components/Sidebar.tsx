@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { Link, NavLink, useMatch } from "react-router";
 
 import { api, type Course, type CourseProgress } from "../api";
-import { InboxButton } from "../inbox/InboxButton";
+import { InboxSection } from "../inbox/InboxSection";
 import { progressQuery } from "../progress/sheetLogic";
 import { useUpload } from "../upload/UploadProvider";
 import { BackupStatusLine } from "./BackupStatusLine";
@@ -66,7 +66,7 @@ export function Sidebar({ slug }: { slug: string }) {
             {p.label}
           </NavLink>
         ))}
-        <InboxButton slug={slug} variant="sidebar" />
+        <InboxSection slug={slug} />
       </nav>
 
       <div className="flex flex-col gap-0.5">

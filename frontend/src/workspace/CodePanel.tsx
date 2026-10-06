@@ -31,7 +31,8 @@ export function CodePanel({ language, runner: py, editorKey, code, savedOutput, 
   };
 
   return (
-    <div className="space-y-3">
+    // Fills the answer side: the editor takes the height the run bar and output leave.
+    <div className="flex flex-1 flex-col gap-3">
       <CodeEditor
         key={`${editorKey}-${language}`}
         language={language}
@@ -40,6 +41,7 @@ export function CodePanel({ language, runner: py, editorKey, code, savedOutput, 
         onRun={run}
         placeholder={`# Write ${language === "r" ? "R" : "Python"} here, then Run (⌘↵)`}
         minHeight="16rem"
+        fill
       />
 
       <div className="flex flex-wrap items-center gap-2">

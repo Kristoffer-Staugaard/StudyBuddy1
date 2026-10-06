@@ -10,7 +10,7 @@ import "katex/dist/katex.min.css";
 
 import { EquationEditor } from "./EquationEditor";
 import { isImage } from "./PhotosPanel";
-import { notesExtensions, notesMarkdown, type EquationKind } from "./notesMarkdown";
+import { listStyleAt, notesExtensions, notesMarkdown, setListStyle, type EquationKind, type ListDelimiter, type ListType } from "./notesMarkdown";
 import { emptyTable, fromCells, type TruthTable } from "./truthTable";
 import { TruthTableEditor } from "./TruthTableEditor";
 
@@ -25,9 +25,11 @@ interface Props {
   /** Allow pictures in the text (a problem's screenshots): pasted, dropped or picked, uploaded
    * by this, which returns the picture's URL. */
   onImage?: (file: File) => Promise<string>;
+  /** Stretch to fill the space its parent (a flex column) leaves: the answer's notes. */
+  fill?: boolean;
 }
 
-export function NotesEditor({ markdown, onChange, placeholder = "Write your answer…", label = "Notes", onImage }: Props) {
+export function NotesEditor({ markdown, onChange, placeholder = "Write your answer…", label = "Notes", onImage, fill = false }: Props) {
   // Only real edits save. Opening a note can change the document without changing the note
   // (e.g. an empty line added after a table at the end, so you can type below it); saving then
   // would mark an untouched exercise "in progress".
@@ -151,7 +153,7 @@ export function NotesEditor({ markdown, onChange, placeholder = "Write your answ
   };
 
   return (
-    <div className="space-y-3">
+    <div className={fill ? "flex flex-1 flex-col gap-3" : "space-y-3"}>
       <Toolbar
         editor={editor}
         onTruthTable={() => setTruthTable({ table: emptyTable(), from: null, to: null })}
@@ -201,8 +203,12 @@ export function NotesEditor({ markdown, onChange, placeholder = "Write your answ
           onSave={saveTruthTable}
         />
       )}
-      <div className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <EditorContent editor={editor} />
+      <div
+        className={`rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 ${
+          fill ? "flex flex-1 flex-col [&_.ProseMirror]:flex-1" : ""
+        }`}
+      >
+        <EditorContent editor={editor} className={fill ? "flex flex-1 flex-col" : undefined} />
       </div>
     </div>
   );
@@ -226,7 +232,6 @@ function Toolbar(props: {
       italic: e.isActive("italic"),
       strike: e.isActive("strike"),
       bulletList: e.isActive("bulletList"),
-      orderedList: e.isActive("orderedList"),
       taskList: e.isActive("taskList"),
       blockquote: e.isActive("blockquote"),
       codeBlock: e.isActive("codeBlock"),
@@ -263,7 +268,7 @@ function Toolbar(props: {
         <Tool label="Strikethrough (⌘⇧S)" active={state.strike} onClick={() => run((c) => c.toggleStrike())}><s>S</s></Tool>
         <Divider />
         <Tool label="Bulleted list" active={state.bulletList} onClick={() => run((c) => c.toggleBulletList())}>• List</Tool>
-        <Tool label="Numbered list" active={state.orderedList} onClick={() => run((c) => c.toggleOrderedList())}>1. List</Tool>
+        <NumberingMenu editor={editor} />
         <Tool label="Checklist" active={state.taskList} onClick={() => run((c) => c.toggleTaskList())}>☑ Checklist</Tool>
         <Divider />
         <Tool label="Quote" active={state.blockquote} onClick={() => run((c) => c.toggleBlockquote())}>❝ Quote</Tool>
@@ -279,6 +284,92 @@ function Toolbar(props: {
         )}
         <SymbolsMenu editor={editor} />
       </div>
+    </div>
+  );
+}
+
+const NUMBERING: { type: ListType; delimiter: ListDelimiter; preview: string }[] = [
+  { type: "1", delimiter: ".", preview: "1. 2. 3." },
+  { type: "1", delimiter: ")", preview: "1) 2) 3)" },
+  { type: "a", delimiter: ".", preview: "a. b. c." },
+  { type: "a", delimiter: ")", preview: "a) b) c)" },
+  { type: "A", delimiter: ".", preview: "A. B. C." },
+  { type: "A", delimiter: ")", preview: "A) B) C)" },
+  { type: "i", delimiter: ".", preview: "i. ii. iii." },
+];
+
+/** Numbered lists in a chosen style: 1. 1) a. a) A. A) i. The button shows the current one. */
+function NumberingMenu({ editor }: { editor: Editor }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const current = useEditorState({ editor, selector: ({ editor: e }) => listStyleAt(e) });
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const choose = (type: ListType, delimiter: ListDelimiter) => {
+    const chain = editor.chain().focus();
+    (current ? chain : chain.toggleOrderedList()).command(setListStyle(type, delimiter)).run();
+    setOpen(false);
+  };
+  const marker = current ? `${current.type}${current.delimiter}` : "1.";
+
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        title="Numbered list"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-pressed={!!current}
+        onMouseDown={(e) => e.preventDefault()} // keep the selection in the text
+        onClick={() => setOpen(!open)}
+        className={`rounded-md px-2 py-1 text-sm ${current ? "bg-white text-zinc-900" : "text-zinc-300 hover:bg-zinc-800"}`}
+      >
+        {marker} List <span className="text-xs opacity-60">▾</span>
+      </button>
+      {open && (
+        <div role="menu" aria-label="Numbering" className="absolute top-full left-0 z-20 mt-1 w-40 rounded-lg border border-zinc-700 bg-zinc-900 p-1 shadow-xl">
+          {NUMBERING.map((n) => {
+            const active = current?.type === n.type && current.delimiter === n.delimiter;
+            return (
+              <button
+                key={n.preview}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => choose(n.type, n.delimiter)}
+                className={`block w-full rounded-md px-2.5 py-1 text-left text-sm tracking-wide ${active ? "bg-zinc-100 text-zinc-950" : "text-zinc-200 hover:bg-zinc-800"}`}
+              >
+                {n.preview}
+              </button>
+            );
+          })}
+          {current && (
+            <button
+              type="button"
+              role="menuitem"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                editor.chain().focus().toggleOrderedList().run();
+                setOpen(false);
+              }}
+              className="mt-1 block w-full rounded-md border-t border-zinc-800 px-2.5 pt-1.5 pb-1 text-left text-xs text-zinc-400 hover:text-white"
+            >
+              Remove numbering
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

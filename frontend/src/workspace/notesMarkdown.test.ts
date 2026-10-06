@@ -141,3 +141,52 @@ describe("problems written by the tutor", () => {
     expect(roundTrip(fromTutor)).toBe(fromTutor);
   });
 });
+
+describe("numbered list styles", () => {
+  test.each([
+    "1. first\n2. second\n",
+    "1) first\n2) second\n",
+    "a. first\nb. second\n",
+    "a) first\nb) second\n",
+    "A) first\nB) second\n",
+    "i. first\nii. second\n",
+  ])("keeps %j", (markdown) => {
+    expect(roundTrip(markdown)).toBe(markdown);
+  });
+
+  test("a lettered list inside a numbered one", () => {
+    const markdown = "1. Prove it\n   a) base case\n   b) induction step\n2. Next\n";
+    expect(roundTrip(markdown)).toBe(markdown);
+  });
+});
+
+describe("typing a list marker", () => {
+  /** Type `text` and then a space at the start of an empty note, as keystrokes would. */
+  function typed(text: string) {
+    const editor = new Editor({ extensions: notesExtensions(), content: "<p></p>" });
+    for (const ch of `${text} `) {
+      const at = editor.state.selection.from;
+      const handled = editor.view.someProp("handleTextInput", (f) => f(editor.view, at, at, ch, () => editor.state.tr.insertText(ch, at)));
+      if (!handled) editor.view.dispatch(editor.state.tr.insertText(ch, at));
+    }
+    const first = editor.getJSON().content?.[0];
+    editor.destroy();
+    return first;
+  }
+
+  test.each([
+    ["1.", { start: 1 }],
+    ["1)", { type: null, delimiter: ")" }],
+    ["a.", { type: "a", delimiter: "." }],
+    ["a)", { type: "a", delimiter: ")" }],
+    ["A)", { type: "A", delimiter: ")" }],
+  ])("%s starts that kind of list", (marker, attrs) => {
+    const first = typed(marker);
+    expect(first?.type).toBe("orderedList");
+    expect(first?.attrs).toMatchObject(attrs);
+  });
+
+  test("other text stays text", () => {
+    expect(typed("ab)")?.type).toBe("paragraph");
+  });
+});

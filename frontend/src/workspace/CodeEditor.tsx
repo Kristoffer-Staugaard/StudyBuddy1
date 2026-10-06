@@ -17,11 +17,13 @@ interface Props {
   onRun?: () => void; // Cmd/Ctrl+Enter
   placeholder?: string;
   minHeight?: string;
+  /** Grow to fill the space its parent (a flex column) leaves. */
+  fill?: boolean;
 }
 
 const prefersDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
 
-export function CodeEditor({ value, onChange, language, onRun, placeholder, minHeight = "12rem" }: Props) {
+export function CodeEditor({ value, onChange, language, onRun, placeholder, minHeight = "12rem", fill = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // Callbacks change on every render; the editor reads the latest through refs.
@@ -43,8 +45,8 @@ export function CodeEditor({ value, onChange, language, onRun, placeholder, minH
           placeholder ? placeholderExt(placeholder) : [],
           prefersDark() ? oneDark : [],
           EditorView.theme({
-            "&": { fontSize: "14px", minHeight, borderRadius: "0.5rem" },
-            ".cm-scroller": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", minHeight },
+            "&": { fontSize: "14px", minHeight, borderRadius: "0.5rem", flex: "1 1 auto" },
+            ".cm-scroller": { fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", minHeight, flex: "1 1 auto" },
             "&.cm-focused": { outline: "2px solid rgb(161 161 170 / 0.5)" },
           }),
         ],
@@ -66,5 +68,10 @@ export function CodeEditor({ value, onChange, language, onRun, placeholder, minH
     }
   }, [value]);
 
-  return <div ref={host} className="overflow-hidden rounded-lg border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900" />;
+  return (
+    <div
+      ref={host}
+      className={`overflow-hidden rounded-lg border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${fill ? "flex flex-1 flex-col" : ""}`}
+    />
+  );
 }
