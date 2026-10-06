@@ -4,3 +4,66 @@
 body {
   @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
 }
+
+/* Notes editor (TipTap) */
+.tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  @apply text-zinc-400;
+}
+.tiptap ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+.tiptap ul[data-type="taskList"] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.tiptap ul[data-type="taskList"] li > label {
+  margin-top: 0.3em;
+  user-select: none;
+}
+.tiptap ul[data-type="taskList"] li > div {
+  flex: 1;
+}
+.tiptap ul[data-type="taskList"] li > div > p {
+  margin: 0;
+}
+.tiptap .selectedCell {
+  @apply bg-sky-100 dark:bg-sky-950;
+}
+.tiptap td p,
+.tiptap th p {
+  margin: 0.25rem 0;
+}
+
+/* Equations: in the notes (KaTeX) and in the equation editor (MathLive) */
+.tiptap .tiptap-mathematics-render--editable {
+  cursor: pointer;
+  border-radius: 0.25rem;
+  padding: 0 0.1rem;
+}
+.tiptap .tiptap-mathematics-render--editable:hover {
+  @apply bg-violet-100 dark:bg-violet-950;
+}
+.tiptap .block-math-inner {
+  text-align: center;
+  margin: 0.5rem 0;
+}
+.equation-field math-field {
+  display: block;
+  width: 100%;
+  font-size: 1.6rem;
+  padding: 0.4rem 0.25rem;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+}
+.equation-field math-field::part(virtual-keyboard-toggle),
+.equation-field math-field::part(menu-toggle) {
+  display: none;
+}

@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+import { Editor } from "@tiptap/core";
+import { describe, expect, test } from "vitest";
+
+import { notesExtensions, notesMarkdown, tidyMarkdown } from "./notesMarkdown";
+
+/** Open Markdown in the editor and save it again, as happens when you edit a note. */
+function roundTrip(markdown: string): string {
+  const editor = new Editor({ extensions: notesExtensions(), content: markdown, contentType: "markdown" });
+  const out = notesMarkdown(editor);
+  editor.destroy();
+  return out;
+}
+
+/** What the editor shows for some Markdown (to compare meaning, not spelling). */
+function shown(markdown: string) {
+  const editor = new Editor({ extensions: notesExtensions(), content: markdown, contentType: "markdown" });
+  const json = editor.getJSON();
+  editor.destroy();
+  return json;
+}
+
+describe("tidyMarkdown", () => {
+  test("puts < > & back in ordinary text", () => {
+    expect(tidyMarkdown("∀x (x &gt; 0 ∧ y &lt; 0) &amp; more\n")).toBe("∀x (x > 0 ∧ y < 0) & more\n");
+    expect(tidyMarkdown("n&lt;m, m&gt;n\n")).toBe("n<m, m>n\n");
+    // "<m and m>" has the shape of an HTML tag, which Markdown would swallow: keep that "<" escaped.
+    expect(tidyMarkdown("n&lt;m and m&gt;n\n")).toBe("n&lt;m and m>n\n");
+  });
+
+  test("keeps escapes that matter", () => {
+    expect(tidyMarkdown("&gt; not a quote\n")).toBe("&gt; not a quote\n");
+    expect(tidyMarkdown("> quoted &gt; text\n")).toBe("> quoted > text\n");
+    expect(tidyMarkdown("> &gt; still not a nested quote\n")).toBe("> &gt; still not a nested quote\n");
+    expect(tidyMarkdown("- &gt; in a list\n")).toBe("- &gt; in a list\n");
+    expect(tidyMarkdown("&lt;b&gt;not bold&lt;/b&gt;\n")).toBe("&lt;b>not bold&lt;/b>\n"); // "<" escaped is enough
+    expect(tidyMarkdown("AT&amp;T &amp;amp;\n")).toBe("AT&T &amp;amp;\n");
+  });
+
+  test("leaves code alone", () => {
+    const md = "```python\nif a &lt; b:\n    pass\n```\n\nuse `x &gt; 1` here\n";
+    expect(tidyMarkdown(md)).toBe(md);
+  });
+
+  test("collapses runs of blank lines", () => {
+    expect(tidyMarkdown("a\n\n\n\nb\n")).toBe("a\n\nb\n");
+  });
+});
+
+describe("notes survive the editor", () => {
+  // The formats in the notes so far: imported answers (bold labels, hard line breaks, quotes,
+  // headings, truth tables, R code) and the truth table editor's tables.
+  const samples = [
+    "**(a)** ∃x (x² = 2) — true or false?  \n**Verdict:** T  \n**Example:** √2\n\n> **Note:** (a) Use the exact witness √2.  \n> (b) Add the reason: x² ≥ 0.\n",
+    "#### Extra parts (not on the sheet)\n\n**(e)** Express with quantifiers: There is somebody whom Lydia does not love.  \n∃x ¬L(Lydia, x)\n",
+    "| p | q | p ∨ q |\n| --- | --- | --- |\n| T | T | T |\n| F | F | F |\n",
+    "_From `Selection_1.R`_\n\n```r\nquadrant <- function(x, y) {\n  if (x > 0 && y > 0) print(\"Quadrant 1\")\n}\n```\n",
+    "∀x ∀y ((x < 0 ∧ y < 0) ⇒ x + y < 0)  \n¬∀x ∃y (x - y > 0)\n",
+    "1. first\n2. second\n\n- [ ] to do\n- [x] done\n",
+    "So $\\forall n \\exists m (n^2 < m)$ holds, with $m = n^2 + 1$.\n",
+    "The matrix\n\n$$\n\\begin{bmatrix}1 & 2\\\\3 & 4\\end{bmatrix}\n$$\n\nhas determinant $-2$.\n",
+  ];
+
+  test.each(samples)("same meaning after saving: %#", (md) => {
+    const saved = roundTrip(md);
+    expect(shown(saved)).toEqual(shown(md));
+    expect(saved).not.toMatch(/&(lt|gt|amp);/); // no codes in what the tutor reads
+  });
+
+  test("saving twice changes nothing more", () => {
+    for (const md of samples) expect(roundTrip(roundTrip(md))).toBe(roundTrip(md));
+  });
+});
+
+describe("equations", () => {
+  const first = (md: string) => shown(md).content?.[0]?.content?.map((n) => n.type);
+
+  test("$…$ is an equation, kept exactly as written", () => {
+    expect(first("Then $x^2 < y$ follows.\n")).toEqual(["text", "inlineMath", "text"]);
+    expect(roundTrip("Then $x^2 < y$ follows.\n")).toBe("Then $x^2 < y$ follows.\n");
+  });
+
+  test("dollar amounts stay text", () => {
+    expect(first("It costs $5 and $6.\n")).toEqual(["text"]);
+    expect(first("Between $ 1 and 2 $ there's space.\n")).toEqual(["text"]);
+    expect(roundTrip("It costs $5 and $6.\n")).toBe("It costs $5 and $6.\n");
+  });
+
+  test("$$…$$ on its own lines is a display equation", () => {
+    const md = "$$\n\\sum_{i=0}^{n} 3^i = \\frac{3^{n+1}-1}{2}\n$$\n";
+    expect(shown(md).content?.[0]?.type).toBe("blockMath");
+    expect(roundTrip(md)).toBe(md);
+  });
+
+  test("typing dollars in the editor doesn't make an equation", () => {
+    const editor = new Editor({ extensions: notesExtensions(), content: "" });
+    // Key by key, the way typing reaches the editor (this is where input rules fire).
+    for (const ch of "costs $5, and $$x$$ ") { // "$$x$$" is what the original input rule converts
+      const { from, to } = editor.state.selection;
+      const handled = editor.view.someProp("handleTextInput", (f) => f(editor.view, from, to, ch, () => editor.state.tr));
+      if (!handled) editor.view.dispatch(editor.state.tr.insertText(ch, from, to));
+    }
+    expect(editor.getJSON().content?.[0]?.content?.map((n) => n.type)).toEqual(["text"]);
+    editor.destroy();
+  });
+});

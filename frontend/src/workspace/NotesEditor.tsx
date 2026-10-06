@@ -1,0 +1,307 @@
+// Notes, written like in Google Docs: a toolbar and what you see is what you get. Saved as
+// Markdown behind the scenes (see notesMarkdown.ts), which the tutor reads.
+
+import type { Editor, JSONContent } from "@tiptap/core";
+import { Placeholder } from "@tiptap/extensions";
+import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
+import { useRef, useState, type ReactNode } from "react";
+
+import "katex/dist/katex.min.css";
+
+import { EquationEditor } from "./EquationEditor";
+import { notesExtensions, notesMarkdown, type EquationKind } from "./notesMarkdown";
+import { emptyTable, fromCells, type TruthTable } from "./truthTable";
+import { TruthTableEditor } from "./TruthTableEditor";
+
+// Typed straight into the text (no LaTeX): the symbols these courses use most.
+const SYMBOLS = ["¬", "∧", "∨", "⊕", "⇒", "⇔", "∀", "∃", "∈", "∉", "⊆", "⊂", "∪", "∩", "∅", "ℕ", "ℤ", "ℚ", "ℝ", "≤", "≥", "≠", "≡", "±", "√", "²", "∑"];
+
+interface Props {
+  markdown: string; // initial content; the editor owns it from then on
+  onChange: (markdown: string) => void;
+}
+
+export function NotesEditor({ markdown, onChange }: Props) {
+  // Only real edits save. Opening a note can change the document without changing the note
+  // (e.g. an empty line added after a table at the end, so you can type below it); saving then
+  // would mark an untouched exercise "in progress".
+  const saved = useRef<string | null>(null);
+  // An equation being built (at the cursor) or edited (the one at pos). Clicking an equation in
+  // the text opens it; the editor is created once, so it calls through a ref.
+  const [equation, setEquation] = useState<{ latex: string; kind: EquationKind; pos: number | null } | null>(null);
+  const openEquation = useRef(setEquation);
+  openEquation.current = setEquation;
+  // Until you've clicked into the text there's no real cursor: new things go at the end.
+  const hadFocus = useRef(false);
+  const editor = useEditor({
+    extensions: [
+      ...notesExtensions({ onEquationClick: (kind, latex, pos) => openEquation.current({ latex, kind, pos }) }),
+      Placeholder.configure({ placeholder: "Write your answer…" }),
+    ],
+    content: markdown,
+    contentType: "markdown",
+    onFocus: () => {
+      hadFocus.current = true;
+    },
+    onCreate: ({ editor }) => {
+      saved.current = notesMarkdown(editor);
+    },
+    onUpdate: ({ editor }) => {
+      const now = notesMarkdown(editor);
+      if (saved.current === null) saved.current = now; // a change made while opening, not an edit
+      else if (now !== saved.current) {
+        saved.current = now;
+        onChange(now);
+      }
+    },
+    editorProps: {
+      attributes: {
+        class:
+          "prose prose-sm prose-zinc dark:prose-invert max-w-none min-h-48 px-4 py-3 focus:outline-none [&_table]:my-2 [&_td]:border [&_th]:border [&_td]:px-2 [&_th]:px-2 [&_td]:border-zinc-300 [&_th]:border-zinc-300 dark:[&_td]:border-zinc-700 dark:[&_th]:border-zinc-700",
+        "aria-label": "Notes",
+      },
+    },
+  });
+
+  // A truth table being built (at the cursor) or edited (the table at from..to).
+  const [truthTable, setTruthTable] = useState<{ table: TruthTable; from: number | null; to: number | null } | null>(null);
+
+  if (!editor) return null;
+  const atCursor = () => editor.chain().focus(hadFocus.current ? undefined : "end");
+
+  const saveEquation = (latex: string, kind: EquationKind) => {
+    if (!equation) return;
+    const chain = equation.pos === null ? atCursor() : editor.chain().focus();
+    if (equation.pos === null) {
+      (kind === "inline" ? chain.insertInlineMath({ latex }) : chain.insertBlockMath({ latex })).run();
+    } else if (kind === equation.kind) {
+      (kind === "inline" ? chain.updateInlineMath({ latex, pos: equation.pos }) : chain.updateBlockMath({ latex, pos: equation.pos })).run();
+    } else {
+      // In the text <-> on its own line: replace the equation with the other kind.
+      const pos = equation.pos;
+      const node = editor.state.doc.nodeAt(pos);
+      chain
+        .insertContentAt({ from: pos, to: pos + (node?.nodeSize ?? 1) }, { type: kind === "inline" ? "inlineMath" : "blockMath", attrs: { latex } })
+        .run();
+    }
+    setEquation(null);
+  };
+  const deleteEquation = () => {
+    if (!equation || equation.pos === null) return;
+    const pos = equation.pos;
+    (equation.kind === "inline" ? editor.chain().focus().deleteInlineMath({ pos }) : editor.chain().focus().deleteBlockMath({ pos })).run();
+    setEquation(null);
+  };
+
+  const saveTruthTable = (table: TruthTable) => {
+    if (!truthTable) return;
+    const content = tableContent(table);
+    if (truthTable.from !== null && truthTable.to !== null) {
+      editor.chain().focus().insertContentAt({ from: truthTable.from, to: truthTable.to }, content).run();
+    } else {
+      atCursor().insertContent(content).run();
+    }
+    setTruthTable(null);
+  };
+
+  return (
+    <div className="space-y-3">
+      <Toolbar
+        editor={editor}
+        onTruthTable={() => setTruthTable({ table: emptyTable(), from: null, to: null })}
+        truthTableOpen={truthTable !== null}
+        onEquation={() => setEquation({ latex: "", kind: "inline", pos: null })}
+        equationOpen={equation !== null}
+      />
+      <TableBar
+        editor={editor}
+        onEditTruthTable={(found) => setTruthTable(found)}
+        truthTableOpen={truthTable !== null}
+      />
+      {equation && (
+        <EquationEditor
+          key={equation.pos ?? "new"}
+          initial={equation}
+          isNew={equation.pos === null}
+          onSave={saveEquation}
+          onDelete={deleteEquation}
+          onCancel={() => setEquation(null)}
+        />
+      )}
+      {truthTable && (
+        <TruthTableEditor
+          initial={truthTable.table}
+          isNew={truthTable.from === null}
+          onCancel={() => setTruthTable(null)}
+          onSave={saveTruthTable}
+        />
+      )}
+      <div className="rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <EditorContent editor={editor} />
+      </div>
+    </div>
+  );
+}
+
+function Toolbar(props: { editor: Editor; onTruthTable: () => void; truthTableOpen: boolean; onEquation: () => void; equationOpen: boolean }) {
+  const { editor, onTruthTable, truthTableOpen } = props;
+  // Re-render when the selection or content changes, so buttons show what's active.
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      block: e.isActive("heading", { level: 1 }) ? "h1" : e.isActive("heading", { level: 2 }) ? "h2" : e.isActive("heading", { level: 3 }) ? "h3" : "p",
+      bold: e.isActive("bold"),
+      italic: e.isActive("italic"),
+      strike: e.isActive("strike"),
+      bulletList: e.isActive("bulletList"),
+      orderedList: e.isActive("orderedList"),
+      taskList: e.isActive("taskList"),
+      blockquote: e.isActive("blockquote"),
+      codeBlock: e.isActive("codeBlock"),
+      canUndo: e.can().undo(),
+      canRedo: e.can().redo(),
+    }),
+  });
+  const run = (f: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>) => f(editor.chain().focus()).run();
+
+  return (
+    <div className="space-y-1.5">
+      <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-1">
+        <Tool label="Undo (⌘Z)" onClick={() => run((c) => c.undo())} disabled={!state.canUndo}>↶</Tool>
+        <Tool label="Redo (⌘⇧Z)" onClick={() => run((c) => c.redo())} disabled={!state.canRedo}>↷</Tool>
+        <Divider />
+        <select
+          aria-label="Text style"
+          value={state.block}
+          onChange={(e) => {
+            const v = e.target.value;
+            run((c) => (v === "p" ? c.setParagraph() : c.setHeading({ level: Number(v[1]) as 1 | 2 | 3 })));
+          }}
+          className="rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+        >
+          <option value="p">Normal text</option>
+          <option value="h1">Heading 1</option>
+          <option value="h2">Heading 2</option>
+          <option value="h3">Heading 3</option>
+        </select>
+        <Divider />
+        <Tool label="Bold (⌘B)" active={state.bold} onClick={() => run((c) => c.toggleBold())}><b>B</b></Tool>
+        <Tool label="Italic (⌘I)" active={state.italic} onClick={() => run((c) => c.toggleItalic())}><i>I</i></Tool>
+        <Tool label="Strikethrough (⌘⇧S)" active={state.strike} onClick={() => run((c) => c.toggleStrike())}><s>S</s></Tool>
+        <Divider />
+        <Tool label="Bulleted list" active={state.bulletList} onClick={() => run((c) => c.toggleBulletList())}>• List</Tool>
+        <Tool label="Numbered list" active={state.orderedList} onClick={() => run((c) => c.toggleOrderedList())}>1. List</Tool>
+        <Tool label="Checklist" active={state.taskList} onClick={() => run((c) => c.toggleTaskList())}>☑ Checklist</Tool>
+        <Divider />
+        <Tool label="Quote" active={state.blockquote} onClick={() => run((c) => c.toggleBlockquote())}>❝ Quote</Tool>
+        <Tool label="Code" active={state.codeBlock} onClick={() => run((c) => c.toggleCodeBlock())}>{"</>"}</Tool>
+        <Divider />
+        <Tool label="Insert a table" onClick={() => run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))}>⊞ Table</Tool>
+        <Tool label="Build a truth table" onClick={onTruthTable} disabled={truthTableOpen}>⊞ Truth table</Tool>
+        <Tool label="Insert an equation" onClick={props.onEquation} disabled={props.equationOpen}>∑ Equation</Tool>
+      </div>
+      <div className="flex flex-wrap gap-0.5" aria-label="Symbols">
+        {SYMBOLS.map((s) => (
+          <button
+            key={s}
+            type="button"
+            title={`Insert ${s}`}
+            onMouseDown={(e) => e.preventDefault()} // keep the cursor where it is
+            onClick={() => editor.chain().focus().insertContent(s).run()}
+            className="min-w-7 rounded px-1.5 py-0.5 text-sm text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          >
+            {s}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Shown while the cursor is in a table: rows and columns, and "Edit as truth table". */
+function TableBar(props: {
+  editor: Editor;
+  onEditTruthTable: (found: { table: TruthTable; from: number; to: number }) => void;
+  truthTableOpen: boolean;
+}) {
+  const { editor } = props;
+  const found = useEditorState({ editor, selector: ({ editor: e }) => (e.isActive("table") ? currentTable(e) : null) });
+  if (!found) return null;
+  const run = (f: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>) => f(editor.chain().focus()).run();
+  const truth = fromCells(found.cells[0] ?? [], found.cells.slice(1));
+  return (
+    <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-900">
+      <span className="mr-1 text-xs text-zinc-500">Table:</span>
+      <Tool label="Add a row above" onClick={() => run((c) => c.addRowBefore())}>+ row above</Tool>
+      <Tool label="Add a row below" onClick={() => run((c) => c.addRowAfter())}>+ row below</Tool>
+      <Tool label="Add a column to the left" onClick={() => run((c) => c.addColumnBefore())}>+ column left</Tool>
+      <Tool label="Add a column to the right" onClick={() => run((c) => c.addColumnAfter())}>+ column right</Tool>
+      <Tool label="Delete this row" onClick={() => run((c) => c.deleteRow())}>− row</Tool>
+      <Tool label="Delete this column" onClick={() => run((c) => c.deleteColumn())}>− column</Tool>
+      <Tool label="Delete the table" onClick={() => run((c) => c.deleteTable())}>Delete table</Tool>
+      {truth && (
+        <Tool
+          label="Edit this table in the truth table editor"
+          disabled={props.truthTableOpen}
+          onClick={() => props.onEditTruthTable({ table: truth, from: found.from, to: found.to })}
+        >
+          Edit as truth table
+        </Tool>
+      )}
+    </div>
+  );
+}
+
+/** The table around the cursor: where it is, and its cells' text (first row = headings). */
+function currentTable(editor: Editor): { from: number; to: number; cells: string[][] } | null {
+  const { $from } = editor.state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const node = $from.node(depth);
+    if (node.type.name === "table") {
+      const cells: string[][] = [];
+      node.forEach((row) => {
+        const texts: string[] = [];
+        row.forEach((cell) => texts.push(cell.textContent));
+        cells.push(texts);
+      });
+      const from = $from.before(depth);
+      return { from, to: from + node.nodeSize, cells };
+    }
+  }
+  return null;
+}
+
+/** A truth table as editor content: a heading row, then the rows. */
+function tableContent(table: TruthTable): JSONContent {
+  const paragraph = (text: string): JSONContent => (text ? { type: "paragraph", content: [{ type: "text", text }] } : { type: "paragraph" });
+  return {
+    type: "table",
+    content: [
+      { type: "tableRow", content: table.headers.map((h) => ({ type: "tableHeader", content: [paragraph(h)] })) },
+      ...table.rows.map((row) => ({ type: "tableRow", content: row.map((c) => ({ type: "tableCell", content: [paragraph(c)] })) })),
+    ],
+  };
+}
+
+function Tool(props: { label: string; onClick: () => void; active?: boolean; disabled?: boolean; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      title={props.label}
+      aria-label={props.label}
+      aria-pressed={props.active}
+      disabled={props.disabled}
+      onMouseDown={(e) => e.preventDefault()} // keep the selection in the text
+      onClick={props.onClick}
+      className={`rounded-md px-2 py-1 text-sm disabled:opacity-35 ${
+        props.active
+          ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+          : "text-zinc-700 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
+      }`}
+    >
+      {props.children}
+    </button>
+  );
+}
+
+const Divider = () => <span aria-hidden className="mx-0.5 h-5 w-px bg-zinc-300 dark:bg-zinc-700" />;

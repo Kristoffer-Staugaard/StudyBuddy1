@@ -19,9 +19,10 @@ setup: ## Install everything and create the database (run once)
 dev: ## Run backend (:8000) + frontend (:5173) with live reload
 	./scripts/dev.sh
 
-test: ## Backend tests + frontend typecheck
+test: ## Backend tests, frontend typecheck and frontend tests
 	cd backend && .venv/bin/pytest -q
 	cd frontend && npm run typecheck
+	cd frontend && npm test
 
 migrate: ## Apply pending database migrations
 	$(ALEMBIC) upgrade head

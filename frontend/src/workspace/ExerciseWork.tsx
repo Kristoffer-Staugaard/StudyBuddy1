@@ -1,16 +1,13 @@
 // The answer area for one exercise: Notes (Markdown + LaTeX), Photos, Python. Mount it with
 // key={exercise.id} so switching exercise saves the old one and starts fresh.
 
-import type { EditorView } from "@codemirror/view";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import { api, type Answer, type Course, type Exercise } from "../api";
-import { CodeEditor } from "./CodeEditor";
-import { MathPreview } from "./MathPreview";
 import { isImage, PhotosPanel } from "./PhotosPanel";
 import { PythonPanel } from "./PythonPanel";
-import { SymbolBar } from "./SymbolBar";
+import { NotesEditor } from "./NotesEditor";
 import { useAnswerDraft, type SaveState } from "./useAnswerDraft";
 import type { usePython } from "./usePython";
 
@@ -112,8 +109,6 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py }: Props) {
     }
   };
 
-  const notesEditor = useRef<EditorView | null>(null);
-
   if (error) return <p className="text-sm text-rose-600">{error.message}</p>;
   if (!answer || !draft || !tab) return <p className="text-sm text-zinc-500">Loading…</p>;
 
@@ -146,21 +141,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py }: Props) {
         <SaveIndicator state={saveState} />
       </div>
 
-      {tab === "notes" && (
-        <div className="space-y-3">
-          <SymbolBar editor={notesEditor} />
-          <CodeEditor
-            language="markdown"
-            value={draft.notes_md}
-            onChange={(v) => update({ notes_md: v })}
-            viewRef={notesEditor}
-            placeholder="Write your answer. Math: $x^2$ inline; for display math put $$ on its own line above and below."
-          />
-          <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-            <MathPreview markdown={draft.notes_md} />
-          </div>
-        </div>
-      )}
+      {tab === "notes" && <NotesEditor markdown={draft.notes_md} onChange={(notes_md) => update({ notes_md })} />}
 
       {tab === "photos" && (
         <PhotosPanel

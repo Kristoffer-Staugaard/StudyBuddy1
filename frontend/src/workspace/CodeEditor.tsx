@@ -7,7 +7,7 @@ import { EditorState, Prec } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { EditorView, keymap, placeholder as placeholderExt } from "@codemirror/view";
 import { basicSetup } from "codemirror";
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef } from "react";
 
 interface Props {
   value: string;
@@ -15,13 +15,12 @@ interface Props {
   language: "markdown" | "python";
   onRun?: () => void; // Cmd/Ctrl+Enter
   placeholder?: string;
-  viewRef?: RefObject<EditorView | null>; // lets a toolbar insert text at the cursor
   minHeight?: string;
 }
 
 const prefersDark = () => window.matchMedia("(prefers-color-scheme: dark)").matches;
 
-export function CodeEditor({ value, onChange, language, onRun, placeholder, viewRef, minHeight = "12rem" }: Props) {
+export function CodeEditor({ value, onChange, language, onRun, placeholder, minHeight = "12rem" }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // Callbacks change on every render; the editor reads the latest through refs.
@@ -51,10 +50,8 @@ export function CodeEditor({ value, onChange, language, onRun, placeholder, view
       }),
     });
     view.current = editor;
-    if (viewRef) viewRef.current = editor;
     return () => {
       editor.destroy();
-      if (viewRef) viewRef.current = null;
     };
     // The editor is created once per mount; `value` changes are synced below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -69,17 +66,4 @@ export function CodeEditor({ value, onChange, language, onRun, placeholder, view
   }, [value]);
 
   return <div ref={host} className="overflow-hidden rounded-lg border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900" />;
-}
-
-/** Insert text at the cursor (replacing any selection); `$|$` puts the cursor where | is. */
-export function insertAtCursor(editor: EditorView | null, snippet: string) {
-  if (!editor) return;
-  const cursorAt = snippet.indexOf("|");
-  const text = snippet.replace("|", "");
-  const { from, to } = editor.state.selection.main;
-  editor.dispatch({
-    changes: { from, to, insert: text },
-    selection: { anchor: from + (cursorAt >= 0 ? cursorAt : text.length) },
-  });
-  editor.focus();
 }
