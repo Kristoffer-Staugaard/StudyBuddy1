@@ -137,3 +137,15 @@ def test_tutor_math_is_made_readable_for_the_editor():
     assert editor_markdown(code) == code
     fine = "Already fine:\n\n$$\nx^2\n$$\n\nDone.\n"
     assert editor_markdown(fine) == fine
+
+
+def test_tags_are_tidied_and_editable(client):
+    s = client.post("/api/practice-sets", json={"title": "Proofs", "tags": ["#Induction", " strong  induction ", "induction", ""]}).json()
+    assert (s["tags"], s["made_by"]) == (["induction", "strong-induction"], "me")
+    s = client.patch(f"/api/practice-sets/{s['id']}", json={"tags": ["proofs"]}).json()
+    assert s["tags"] == ["proofs"]
+    s = client.patch(f"/api/practice-sets/{s['id']}", json={"title": "Proof practice"}).json()
+    assert s["tags"] == ["proofs"]  # left alone when not sent
+    assert client.get("/api/practice-sets").json()[0]["tags"] == ["proofs"]
+    assert client.post("/api/practice-sets", json={"title": "x", "tags": [str(i) for i in range(13)]}).status_code == 422
+

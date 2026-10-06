@@ -13,6 +13,7 @@ import { STATE_STYLE, stateLabel } from "../labels";
 import { formatDue } from "../progress/dueDates";
 import { CHIP } from "../progress/ExerciseChip";
 import { NewSheetDialog } from "../progress/NewSheetDialog";
+import { averageNote, averageScore, formatScore } from "../progress/scores";
 import { SheetCard } from "../progress/SheetCard";
 import { isComplete, progressQuery, sheetCounts, sheetsQuery, splitSheetTitle } from "../progress/sheetLogic";
 import { isMissed } from "../progress/TestList";
@@ -170,7 +171,7 @@ export function CoursePage() {
           {all.some((s) => s.exercises.length > 0) && <Legend />}
         </div>
 
-        <aside aria-label={`More for ${course.code}`} className="flex min-w-0 flex-[1_1_260px] flex-col gap-4">
+        <aside aria-label={`More for ${course.code}`} className="flex min-w-0 flex-[1_1_280px] flex-col gap-4">
           {thisWeekClasses.data?.configured && <NextClasses sessions={sessions} course={course} sem={sem} />}
           <Readings materials={materials.data ?? []} course={course} sem={sem} />
           <Tests tests={(progress.data!.tests ?? []).filter((t) => t.course_id === course.id)} course={course} sem={sem} today={today} />
@@ -229,7 +230,8 @@ function Legend() {
 function SideCard({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-[18px] py-4">
-      <div className="flex items-baseline justify-between gap-2">
+      {/* Never break a heading: if both don't fit, the link moves below it instead. */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 whitespace-nowrap">
         <h2 className="text-[15px] font-semibold">{title}</h2>
         {action}
       </div>
@@ -304,8 +306,8 @@ function Readings({ materials, course, sem }: { materials: Material[]; course: C
     <SideCard
       title="Lectures and readings"
       action={
-        <Link to={`/s/${sem.slug}/library?course=${course.code}`} className={sideLink}>
-          All in Library →
+        <Link to={`/s/${sem.slug}/library?course=${course.code}`} title={`All ${course.code} material in the Library`} className={sideLink}>
+          Library →
         </Link>
       }
     >
@@ -320,10 +322,11 @@ function Readings({ materials, course, sem }: { materials: Material[]; course: C
   );
 }
 
-/** The course's tests: when each is due, missed, or done. */
+/** The course's tests: when each is due, missed, or done (with your score), and your average. */
 function Tests({ tests, course, sem, today }: { tests: Deadline[]; course: Course; sem: SemesterDetail; today: string }) {
   const finished = (t: Deadline) => t.status === "done" || t.status === "skipped";
   const sorted = [...tests].sort((a, b) => Number(finished(a)) - Number(finished(b)) || a.due_at.localeCompare(b.due_at));
+  const average = averageScore(tests);
   return (
     <SideCard
       title="Tests"
@@ -340,7 +343,9 @@ function Tests({ tests, course, sem, today }: { tests: Deadline[]; course: Cours
           <Link key={t.sheet_id} to={`/s/${sem.slug}/w/${t.sheet_id}`} className="flex justify-between gap-2.5 text-sm hover:no-underline">
             <span className="min-w-0 truncate hover:underline">{t.title}</span>
             {finished(t) ? (
-              <span className="shrink-0 text-emerald-400">{t.status === "skipped" ? "Skipped" : "✓ Done"}</span>
+              <span className={`shrink-0 ${t.status === "skipped" ? "text-zinc-500" : "text-emerald-400"}`}>
+                {t.status === "skipped" ? "Skipped" : `✓ ${formatScore(t) ?? "Done"}`}
+              </span>
             ) : (
               <span className={`shrink-0 text-[13px] ${missed ? "font-medium text-rose-400" : "text-zinc-400"}`}>
                 {missed ? "Missed" : formatDue(t.due_at, today)}
@@ -349,6 +354,11 @@ function Tests({ tests, course, sem, today }: { tests: Deadline[]; course: Cours
           </Link>
         );
       })}
+      {average && (
+        <p className="text-[13px] text-zinc-400">
+          Average so far <span className="font-medium text-zinc-100">{average.pct}%</span> {averageNote(average)}
+        </p>
+      )}
     </SideCard>
   );
 }

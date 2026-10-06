@@ -130,6 +130,14 @@ class Sheet(Base):
     # The textbook its exercises come from ("1.1.13aceg" = Rosen §1.1 exercise 13), shown in the
     # workspace cut out of the book. None: the exercises are on the sheet itself.
     book_id: Mapped[int | None] = mapped_column(ForeignKey("material.id", ondelete="SET NULL"))
+    # Graded work: your result once it's marked ("8 of 10") and what it covers ("Sections 1.1–1.8").
+    score: Mapped[float | None]
+    score_max: Mapped[float | None]
+    covers: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Practice sets: topic tags ("induction", lower case, no "#") and who made it: "me", or
+    # "tutor" when Claude Desktop created it.
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    made_by: Mapped[str] = mapped_column(String(16), default="me", server_default="me")
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
     course: Mapped[Course | None] = relationship()
@@ -288,6 +296,17 @@ class InboxFile(Base):
     # where facts are what the guesser needs (see studybuddy.inbox).
     pdfs: Mapped[list[dict]] = mapped_column(JSON, default=list)
     error: Mapped[str | None] = mapped_column(String(256))  # why it can't be added
+
+
+class AppState(Base):
+    """Small bits of state that belong to no course, as JSON by name. "library_visit":
+    {"new_since": when your previous visit to the Library ended, "last": when you last opened it}
+    (ISO, UTC), for the "new since your last visit" badges."""
+
+    __tablename__ = "app_state"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON)
 
 
 class InboxIgnored(Base):

@@ -43,7 +43,20 @@ def _next_label(sheet: Sheet) -> str:
     return str(max(numbers, default=0) + 1)
 
 
-def make_practice_set(db: Session, title: str, course: Course | None, problems: list[str] | None = None) -> Sheet:
+def clean_tags(tags: list[str]) -> list[str]:
+    """"#Induction", " proofs ", "Strong induction" → ["induction", "proofs", "strong-induction"]:
+    lower case, no "#", dashes for spaces, no repeats, in the order given."""
+    cleaned = []
+    for tag in tags:
+        tag = re.sub(r"\s+", "-", tag.strip().lstrip("#").strip().lower())[:32]
+        if tag and tag not in cleaned:
+            cleaned.append(tag)
+    return cleaned
+
+
+def make_practice_set(
+    db: Session, title: str, course: Course | None, problems: list[str] | None = None, tags: list[str] | None = None, made_by: str = "me"
+) -> Sheet:
     """A new practice set with these problems' texts (or one empty problem, ready to fill in)."""
     sheet = Sheet(
         kind="practice",
@@ -51,6 +64,8 @@ def make_practice_set(db: Session, title: str, course: Course | None, problems: 
         title=title.strip(),
         week_start=monday_of(date.today()),  # when you made it; practice isn't planned by week
         ai_policy="full",
+        tags=clean_tags(tags or []),
+        made_by=made_by,
     )
     db.add(sheet)
     add_problems(sheet, problems or [""])
@@ -99,7 +114,7 @@ def list_practice_sets(db: Session = Depends(get_session)):
 @router.post("/practice-sets", response_model=PracticeSetOut, status_code=201)
 def create_practice_set(body: PracticeSetCreate, db: Session = Depends(get_session)):
     course = get_or_404(db, Course, body.course_id) if body.course_id is not None else None
-    return _out(make_practice_set(db, body.title, course))
+    return _out(make_practice_set(db, body.title, course, tags=body.tags))
 
 
 @router.patch("/practice-sets/{sheet_id}", response_model=PracticeSetOut)
@@ -109,6 +124,8 @@ def update_practice_set(sheet_id: int, body: PracticeSetUpdate, db: Session = De
         sheet.title = body.title.strip()
     if "course_id" in body.model_fields_set:
         sheet.course = get_or_404(db, Course, body.course_id) if body.course_id is not None else None
+    if body.tags is not None:
+        sheet.tags = clean_tags(body.tags)
     db.commit()
     return _out(sheet)
 

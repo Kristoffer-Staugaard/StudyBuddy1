@@ -105,11 +105,29 @@ def test_only_graded_work_without_a_pdf_becomes_a_test(client):
     assert client.patch(f"/api/sheets/{sheet['id']}", json={"kind": "test"}).status_code == 409
 
 
+def test_score_and_what_it_covers(client):
+    t = new_test(client, weight_pct=10)
+    assert (t["score"], t["score_max"], t["covers"]) == (None, None, "")
+    t = client.patch(f"/api/sheets/{t['id']}", json={"score": 8, "score_max": 10, "covers": " Sections 1.1–1.8 "}).json()
+    assert (t["score"], t["score_max"], t["covers"]) == (8, 10, "Sections 1.1–1.8")
+    [listed] = progress(client, "2026-09-09")["tests"]
+    assert (listed["score"], listed["score_max"], listed["covers"], listed["weight_pct"]) == (8, 10, "Sections 1.1–1.8", 10)
+
+    t = client.patch(f"/api/sheets/{t['id']}", json={"score": None}).json()  # cleared
+    assert (t["score"], t["score_max"]) == (None, 10)
+    assert client.patch(f"/api/sheets/{t['id']}", json={"score_max": 0}).status_code == 422
+    assert client.patch(f"/api/sheets/{t['id']}", json={"score": -1}).status_code == 422
+
+    sheet = client.post("/api/sheets", json={"course_id": course_id(client), "title": "Set 1", "week_start": "2026-08-31"}).json()
+    assert client.patch(f"/api/sheets/{sheet['id']}", json={"score": 3}).status_code == 409  # only graded work
+
+
 @pytest.mark.anyio
 async def test_the_tutor_keeps_to_a_tests_ai_rule(client):
     hints = new_test(client, due="2026-12-01T12:00:00")
     q = hints["exercises"][0]["id"]
     client.patch(f"/api/exercises/{q}", json={"prompt_md": "Is $p \\to q$ equivalent to $\\neg q \\to \\neg p$?"})
+    client.patch(f"/api/sheets/{hints['id']}", json={"covers": "Sections 1.1–1.8: logic"})
     no_ai = new_test(client, due="2026-12-02T12:00:00", title="Test 2", ai_policy="no_ai")
     client.patch(f"/api/exercises/{no_ai['exercises'][0]['id']}", json={"prompt_md": "Secret question"})
 
@@ -119,7 +137,8 @@ async def test_the_tutor_keeps_to_a_tests_ai_rule(client):
         secret = "\n".join(c.text for c in (await tutor.call_tool("get_sheet", {"sheet_id": no_ai["id"]})).content)
         listing = "\n".join(c.text for c in (await tutor.call_tool("list_sheets", {"course": "DS820"})).content)
         overview = "\n".join(c.text for c in (await tutor.call_tool("overview", {})).content)
-    assert "HINTS ONLY" in sheet and "\\neg q" in sheet
+    assert "HINTS ONLY" in sheet and "\\neg q" in sheet and "What it covers (the user's note): Sections 1.1–1.8: logic" in sheet
+    assert "covers: Sections 1.1–1.8: logic" in overview
     assert "HINTS ONLY" in work
     assert "NO AI" in secret and "Secret question" not in secret
     assert "TEST due" in listing

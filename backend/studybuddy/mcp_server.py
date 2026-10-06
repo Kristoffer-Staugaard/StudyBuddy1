@@ -223,7 +223,8 @@ def overview() -> str:
                 c = next(c for c in sem.courses if c.id == d.course_id)
                 policy = {"no_ai": "NO AI", "hints_only": "hints only", "full": "full help"}[d.ai_policy]
                 late = " — PAST THE DEADLINE" if d.due_at.date() < today else ""
-                lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy}){late}")
+                covers = f" · covers: {d.covers}" if d.covers else ""
+                lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy}){late}{covers}")
         open_deadlines = [d for d in p.deadlines if d.status != "done" and d.due_at.date() >= today]
         if open_deadlines:
             lines += ["", "Upcoming deadlines:"]
@@ -293,7 +294,8 @@ def get_sheet(sheet_id: int) -> str:
         s = _get(db, Sheet, sheet_id)
         c = s.course
         if s.kind == "practice":
-            lines = [f"Practice set {s.id}: “{s.title}” · {f'{c.code} {c.name}' if c else 'no course'} (the user's own problems)"]
+            tags = f" · tags: {', '.join(s.tags)}" if s.tags else ""
+            lines = [f"Practice set {s.id}: “{s.title}” · {f'{c.code} {c.name}' if c else 'no course'}{tags} (the user's own problems)"]
             for e in s.exercises:
                 lines.append(f"- problem {e.label} (exercise {e.id}): {_status(e.status, e.confidence)}")
                 if e.prompt_md.strip():
@@ -303,6 +305,10 @@ def get_sheet(sheet_id: int) -> str:
         lines = [f"Sheet {s.id}: “{s.title}” · {c.code} {c.name} · {_week(c.semester, s.week_start)}"]
         if policy := _policy(s):
             lines.append(policy)
+        if s.covers:
+            lines.append(f"What it covers (the user's note): {s.covers}")
+        if s.score is not None:
+            lines.append(f"Score: {s.score:g}" + (f" of {s.score_max:g}" if s.score_max else ""))
         if s.material:
             lines.append(f"PDF: material {s.material.id}, {s.material.page_count} pages · {_link(f'/s/{c.semester.slug}/m/{s.material.id}')}")
         else:
@@ -559,17 +565,21 @@ def _checked(problems: list[str]) -> list[str]:
     annotations=CREATES,
     description=(
         "Make a practice set in StudyBuddy: problems for the user to work on in the app (practice never counts "
-        'towards progress). course: a course like "DS820", or leave out for general practice. Returns a link '
-        "to each problem. " + _PROBLEM_FORMAT
+        'towards progress). course: a course like "DS820", or leave out for general practice. tags: one to three '
+        'short topic tags, e.g. ["induction", "proofs"]; reuse tags the user already has (list_practice_sets). '
+        "Returns a link to each problem. " + _PROBLEM_FORMAT
     ),
 )
-def create_practice_set(title: str, problems: list[str], course: str | None = None) -> str:
+def create_practice_set(title: str, problems: list[str], course: str | None = None, tags: list[str] | None = None) -> str:
     with _db() as db:
         texts = _checked(problems)
         if not title.strip() or len(title) > 256:
             raise ToolError("Give the set a title of up to 256 characters.")
-        s = practice.make_practice_set(db, title, _course(db, course) if course else None, texts)
-        lines = [f"Made practice set {s.id}: “{s.title}” ({s.course.code if s.course else 'no course'}), {len(texts)} problems:"]
+        if len(tags or []) > 12:
+            raise ToolError("Give at most 12 tags.")
+        s = practice.make_practice_set(db, title, _course(db, course) if course else None, texts, tags=tags, made_by="tutor")
+        tagged = f", tags {', '.join(s.tags)}" if s.tags else ""
+        lines = [f"Made practice set {s.id}: “{s.title}” ({s.course.code if s.course else 'no course'}{tagged}), {len(texts)} problems:"]
         return "\n".join(lines + _problem_lines(db, s, s.exercises) + [f"Open it: {_workspace(db, s)}"])
 
 
@@ -601,7 +611,9 @@ def list_practice_sets(course: str | None = None) -> str:
             done = sum(e.status == "done" for e in s.exercises)
             lines.append(
                 f"- set {s.id}: “{s.title}” · {s.course.code if s.course else 'no course'} · "
-                f"{done}/{len(s.exercises)} done · made {s.created_at:%-d %b} · {_workspace(db, s)}"
+                + (f"tags {', '.join(s.tags)} · " if s.tags else "")
+                + f"{done}/{len(s.exercises)} done · made {s.created_at:%-d %b}{' by you (the tutor)' if s.made_by == 'tutor' else ''} · "
+                f"{_workspace(db, s)}"
             )
         return "\n".join(lines)
 
@@ -636,7 +648,8 @@ def practice_topic(topic: str, course: str = "") -> str:
     return (
         f"Make me a practice set{where} on {topic}. First look at how the course material covers it "
         "(search_material, the relevant lecture pages), then use create_practice_set: 5 problems from easy "
-        "to hard, in the course's language and notation, no solutions. Give me the link. When I've worked "
+        "to hard, in the course's language and notation, no solutions, tagged with the topic (reuse my tags "
+        "from list_practice_sets if one fits). Give me the link. When I've worked "
         "on them, I'll ask you to check my answers."
     )
 

@@ -1,15 +1,15 @@
-// itslearning tests with their deadlines: on the Tests page (all of them) and the dashboard (the
-// ones not done). A test not done by its deadline counts as behind (the backend decides that;
-// this only colours it).
+// itslearning tests with their deadlines, on the Tests page: one card each, with what it covers
+// and, once done, your score. A test not done by its deadline counts as behind (the backend
+// decides that; this only colours it).
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { api, type Course, type Deadline } from "../api";
+import { api, type Course, type Deadline, type SheetUpdate } from "../api";
 import { parseDate } from "../dates";
 import { formatDue } from "./dueDates";
-import { AI_POLICY_LABEL } from "./SheetCard";
+import { formatScore } from "./scores";
 
 /** Past its deadline and not done, as the backend counts it (with ?today=: from the start of that day). */
 export function isMissed(test: Pick<Deadline, "status" | "due_at">, today: string): boolean {
@@ -24,71 +24,124 @@ interface Props {
   courses: Course[];
   slug: string;
   today: string;
-  /** Show the "Mark done" button (the Tests page); the dashboard only links. */
-  actions?: boolean;
 }
 
-export function TestList({ tests, courses, slug, today, actions = false }: Props) {
+export function TestList({ tests, courses, slug, today }: Props) {
   return (
-    <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+    <div className="flex flex-col gap-3">
       {tests.map((t) => (
-        <TestRow key={t.sheet_id} test={t} course={courses.find((c) => c.id === t.course_id)} slug={slug} today={today} actions={actions} />
+        <TestCard key={t.sheet_id} test={t} course={courses.find((c) => c.id === t.course_id)} slug={slug} today={today} />
       ))}
-    </ul>
+    </div>
   );
 }
 
-function TestRow({ test: t, course, slug, today, actions }: { test: Deadline; course?: Course; slug: string; today: string; actions: boolean }) {
+const field = "rounded-[7px] border border-zinc-700 bg-[#0f131a] px-2 py-[5px] text-sm text-zinc-100 placeholder:text-zinc-600";
+
+function TestCard({ test: t, course, slug, today }: { test: Deadline; course?: Course; slug: string; today: string }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const missed = isMissed(t, today);
   const finished = t.status === "done" || t.status === "skipped";
+  const score = formatScore(t);
 
-  const mark = async (status: "done" | "not_started") => {
+  const save = async (patch: SheetUpdate) => {
     setError(null);
     try {
-      await api.updateSheet(t.sheet_id, { status });
+      await api.updateSheet(t.sheet_id, patch);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["progress", slug] }),
         queryClient.invalidateQueries({ queryKey: ["sheet", t.sheet_id] }),
       ]);
+      return true;
     } catch (e) {
       setError((e as Error).message);
+      return false;
     }
   };
 
   return (
-    <li className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 ${missed ? "bg-rose-50/60 dark:bg-rose-950/20" : ""}`}>
-      <span className="font-mono text-xs font-semibold" style={{ color: course?.color }}>
-        {course?.code}
-      </span>
-      <Link to={`/s/${slug}/w/${t.sheet_id}`} className="min-w-0 flex-1 truncate font-medium hover:underline">
-        {t.title}
-        {t.weight_pct != null && <span className="ml-2 text-xs font-normal text-zinc-500">{t.weight_pct}%</span>}
-        <span className="ml-2 text-xs font-normal text-zinc-500">AI: {AI_POLICY_LABEL[t.ai_policy]}</span>
-      </Link>
-      <span
-        className={`text-sm tabular-nums ${
-          t.status === "done"
-            ? "text-emerald-600 dark:text-emerald-400"
-            : t.status === "skipped"
-              ? "text-zinc-500"
-              : missed
-                ? "font-medium text-rose-600 dark:text-rose-400"
-                : "text-zinc-600 dark:text-zinc-400"
-        }`}
-      >
-        {t.status === "done" ? "✓ Done" : t.status === "skipped" ? "Skipped" : `${missed ? "Missed: " : ""}${formatDue(t.due_at, today)}`}
-      </span>
-      {actions && (
+    <article className={`overflow-hidden rounded-xl border bg-zinc-900 ${missed ? "border-rose-900/70" : "border-zinc-800"}`}>
+      <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 px-[18px] py-3.5">
+        <span className="font-mono text-[13px]" style={{ color: course?.color }}>
+          {course?.code}
+        </span>
+        <Link to={`/s/${slug}/w/${t.sheet_id}`} className="min-w-0 flex-[1_1_200px] font-medium hover:underline">
+          {t.title}
+          {t.weight_pct != null && <span className="ml-2 text-[13px] font-normal text-zinc-400">{t.weight_pct}% of the grade</span>}
+        </Link>
+        <span className={`text-sm ${missed ? "font-medium text-rose-400" : "text-zinc-400"}`}>
+          {missed ? "Missed: " : "Deadline "}
+          {formatDue(t.due_at, today)}
+        </span>
+        {t.status === "done" ? (
+          <span className="text-sm text-emerald-400">✓ Done{score && ` · ${score}`}</span>
+        ) : t.status === "skipped" ? (
+          <span className="text-sm text-zinc-500">Skipped</span>
+        ) : null}
         <button
-          onClick={() => void mark(finished ? "not_started" : "done")}
-          className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs text-zinc-600 hover:border-zinc-500 dark:border-zinc-700 dark:text-zinc-300"
+          onClick={() => void save({ status: finished ? "not_started" : "done" })}
+          title={finished ? "Mark it not done again" : "Once you've handed it in on itslearning"}
+          className="rounded-[7px] border border-zinc-700 px-2.5 py-0.5 text-[13px] text-zinc-300 hover:border-zinc-500 hover:text-white"
         >
           {finished ? "Undo" : "✓ Mark done"}
         </button>
+      </div>
+      {/* Remounted when the saved values change, so the fields start from them. */}
+      <Details key={`${t.score}|${t.score_max}|${t.covers}`} test={t} withScore={t.status === "done"} onSave={save} />
+      {error && <p className="px-[18px] pb-3 text-[13px] text-rose-400">{error}</p>}
+    </article>
+  );
+}
+
+/** What it covers, and your score once it's done. */
+function Details({ test: t, withScore, onSave }: { test: Deadline; withScore: boolean; onSave: (patch: SheetUpdate) => Promise<boolean> }) {
+  const [score, setScore] = useState(t.score?.toString() ?? "");
+  const [max, setMax] = useState(t.score_max?.toString() ?? "");
+  const [covers, setCovers] = useState(t.covers);
+  const [saving, setSaving] = useState(false);
+  const number = (s: string) => (s.trim() === "" ? null : Number(s.replace(",", ".")));
+
+  const patch: SheetUpdate = {};
+  if (covers.trim() !== t.covers) patch.covers = covers;
+  if (withScore && number(score) !== t.score) patch.score = number(score);
+  if (withScore && number(max) !== t.score_max) patch.score_max = number(max);
+  const changed = Object.keys(patch).length > 0;
+  const invalid = withScore && [score, max].some((v) => v.trim() !== "" && !(Number(v.replace(",", ".")) >= 0));
+
+  return (
+    <form
+      className="flex flex-wrap items-end gap-x-5 gap-y-3 border-t border-zinc-800 bg-[#10151c] px-[18px] py-3.5"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setSaving(true);
+        await onSave(patch);
+        setSaving(false);
+      }}
+    >
+      {withScore && (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs text-zinc-500" id={`score-${t.sheet_id}`}>
+            Score
+          </span>
+          <span className="flex items-center gap-1.5 text-sm" role="group" aria-labelledby={`score-${t.sheet_id}`}>
+            <input inputMode="decimal" aria-label="Points" placeholder="8" value={score} onChange={(e) => setScore(e.target.value)} className={`${field} w-14`} />
+            of
+            <input inputMode="decimal" aria-label="Out of" placeholder="10" value={max} onChange={(e) => setMax(e.target.value)} className={`${field} w-14`} />
+          </span>
+        </div>
       )}
-      {error && <span className="w-full text-xs text-rose-600">{error}</span>}
-    </li>
+      <label className="flex min-w-0 flex-[1_1_220px] flex-col gap-1">
+        <span className="text-xs text-zinc-500">What it covers</span>
+        <input placeholder="e.g. Sections 1.1–1.8: logic and proofs" maxLength={500} value={covers} onChange={(e) => setCovers(e.target.value)} className={field} />
+      </label>
+      <button
+        type="submit"
+        disabled={!changed || invalid || saving}
+        className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-100 hover:border-zinc-500 disabled:opacity-40 disabled:hover:border-zinc-700"
+      >
+        {saving ? "Saving…" : "Save"}
+      </button>
+    </form>
   );
 }

@@ -6,10 +6,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 
-import { api } from "../api";
+import { api, type Course, type Deadline } from "../api";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 import { NewSheetDialog } from "../progress/NewSheetDialog";
+import { averageNote, averageScore } from "../progress/scores";
 import { progressQuery } from "../progress/sheetLogic";
 import { TestList } from "../progress/TestList";
 
@@ -24,48 +25,84 @@ export function TestsPage() {
   if (error) return <ErrorState error={error} />;
 
   const { tests, today } = progress.data!;
+  const courses = sem.data!.courses;
   const open = tests.filter((t) => t.status !== "done" && t.status !== "skipped");
   const finished = tests.filter((t) => t.status === "done" || t.status === "skipped").reverse(); // latest first
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-4">
       <Breadcrumbs items={[{ label: "Overview", to: `/s/${slug}` }, { label: "Tests" }]} />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Tests</h1>
-          <p className="text-sm text-zinc-500">
+          <h1 className="text-[28px] font-semibold tracking-tight">Tests</h1>
+          <p className="mt-1 text-sm text-zinc-400">
             Official tests on itslearning. One that isn't done by its deadline counts as behind for its course.
           </p>
         </div>
-        <button onClick={() => setAdding(true)} className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900">
+        <button onClick={() => setAdding(true)} className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-sm font-medium text-zinc-950 hover:bg-white">
           + New test
         </button>
       </header>
 
-      {tests.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
-          No tests yet. Add one when it's announced on itslearning, with its deadline, so it shows on the dashboard until it's done.
-        </div>
+      <h2 className={SECTION}>To do</h2>
+      {open.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-zinc-800 bg-[#10151c] px-5 py-[18px] text-zinc-400">
+          Nothing to do. Add a test when it's announced on itslearning, with its deadline, and it shows on the Overview until it's done.
+        </p>
       ) : (
+        <TestList tests={open} courses={courses} slug={slug!} today={today} />
+      )}
+      {finished.length > 0 && (
         <>
-          <section className="space-y-2">
-            <h2 className="text-sm font-medium tracking-wide text-zinc-500 uppercase">To do</h2>
-            {open.length === 0 ? (
-              <p className="text-sm text-zinc-500">All done.</p>
-            ) : (
-              <TestList tests={open} courses={sem.data!.courses} slug={slug!} today={today} actions />
-            )}
-          </section>
-          {finished.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="text-sm font-medium tracking-wide text-zinc-500 uppercase">Done</h2>
-              <TestList tests={finished} courses={sem.data!.courses} slug={slug!} today={today} actions />
-            </section>
-          )}
+          <h2 className={SECTION}>Done</h2>
+          <TestList tests={finished} courses={courses} slug={slug!} today={today} />
         </>
       )}
 
+      <GradedSoFar tests={tests} courses={courses} />
+      <p className="text-[13px] text-zinc-500">
+        Open a test to type or paste its questions and work on them next to each question; “What it covers” shows there too. The
+        tutor keeps to each test's AI rule.
+      </p>
+
       {adding && <NewSheetDialog sem={sem.data!} kind="test" onClose={() => setAdding(false)} />}
     </div>
+  );
+}
+
+const SECTION = "mt-1 text-xs font-semibold tracking-[0.06em] text-zinc-500 uppercase";
+
+/** Each course's average score so far. */
+function GradedSoFar({ tests, courses }: { tests: Deadline[]; courses: Course[] }) {
+  const rows = courses.flatMap((c) => {
+    const avg = averageScore(tests.filter((t) => t.course_id === c.id));
+    return avg ? [{ course: c, avg }] : [];
+  });
+  return (
+    <section className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-[18px] py-4">
+      <h2 className="text-[15px] font-semibold">Graded so far</h2>
+      {rows.length === 0 ? (
+        <p className="text-sm text-zinc-400">
+          No scores yet. Once you add them, each course shows its average here and on its course page, weighted by each test's share
+          of the grade.
+        </p>
+      ) : (
+        rows.map(({ course, avg }) => (
+          <div key={course.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="min-w-0 flex-[1_1_180px] truncate">
+              <span className="font-mono text-[13px]" style={{ color: course.color }}>
+                {course.code}
+              </span>{" "}
+              {course.name}
+            </span>
+            <span className="h-1 w-24 overflow-hidden rounded-full bg-zinc-700/60" aria-hidden="true">
+              <span className="block h-full rounded-full" style={{ width: `${avg.pct}%`, background: course.color }} />
+            </span>
+            <span className="w-10 text-right font-medium tabular-nums">{avg.pct}%</span>
+            <span className="text-[13px] text-zinc-400">{averageNote(avg)}</span>
+          </div>
+        ))
+      )}
+    </section>
   );
 }

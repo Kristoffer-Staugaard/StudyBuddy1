@@ -5,7 +5,7 @@ Uploading is two steps so nothing lands in the library unreviewed:
   2. POST /materials                  you confirm course/week/kind/title; the file moves into place
 """
 
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
@@ -17,13 +17,14 @@ from studybuddy import pages, storage
 from studybuddy.common import check_week, get_or_404, get_semester
 from studybuddy.db import get_session
 from studybuddy.guess import CourseRef, PdfFacts, guess_placement
-from studybuddy.models import Course, Material, Semester
+from studybuddy.models import AppState, Course, Material, Semester
 from studybuddy.pdf import PdfError, read_pdf_info
 from studybuddy.sheets import sync_sheet_with_material
 from studybuddy.schemas import (
     SearchHit,
     DuplicateOut,
     Guess,
+    LibraryVisitOut,
     MaterialCreate,
     MaterialOut,
     MaterialUpdate,
@@ -140,6 +141,31 @@ def list_materials(slug: str, db: Session = Depends(get_session)):
         .where(Course.semester_id == sem.id)
         .order_by(Material.week_start.desc(), Material.created_at)
     ).all()
+
+
+# A visit lasts while you come back to the Library within this long: opening a PDF and going back
+# keeps the "new" badges; the next day it's a new visit.
+VISIT_GAP = timedelta(minutes=30)
+
+
+@router.post("/library/visit", response_model=LibraryVisitOut)
+def library_visit(db: Session = Depends(get_session)):
+    """You opened the Library: says since when material counts as new (added after your previous
+    visit ended)."""
+    now = datetime.now(UTC)
+    state = db.get(AppState, "library_visit")
+    if state is None:
+        state = AppState(key="library_visit", value={"new_since": None})
+        db.add(state)
+    value = dict(state.value)
+    last = value.get("last")
+    if last is not None and now - datetime.fromisoformat(last) > VISIT_GAP:
+        value["new_since"] = last  # a new visit: what came after the previous one is new
+    value["last"] = now.isoformat()
+    state.value = value  # a new dict, so SQLAlchemy sees the change
+    db.commit()
+    new_since = value["new_since"]
+    return LibraryVisitOut(new_since=datetime.fromisoformat(new_since) if new_since else None)
 
 
 @router.get("/materials/{material_id}/file")

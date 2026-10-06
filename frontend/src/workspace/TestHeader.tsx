@@ -11,6 +11,7 @@ import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
 import { formatDue, toLocalInput } from "../progress/dueDates";
 import { AI_POLICY_LABEL } from "../progress/SheetCard";
+import { formatScore } from "../progress/scores";
 import { isMissed } from "../progress/TestList";
 
 export function TestHeader({ test, course, slug, today }: { test: Sheet; course: Course | null; slug: string; today: string }) {
@@ -57,7 +58,9 @@ export function TestHeader({ test, course, slug, today }: { test: Sheet; course:
             <p className="text-xs text-zinc-500">
               {course ? `${course.code} · ${course.name}` : "Test"} · itslearning test
               {test.weight_pct != null && ` · ${test.weight_pct}% of grade`} · AI tutor: {AI_POLICY_LABEL[test.ai_policy]}
+              {done && formatScore(test) && ` · score ${formatScore(test)}`}
             </p>
+            {test.covers && <p className="text-sm text-zinc-300">Covers: {test.covers}</p>}
             {test.due_at && (
               <p className={`text-sm ${done ? "text-zinc-500" : missed ? "font-medium text-rose-600 dark:text-rose-400" : "text-zinc-700 dark:text-zinc-300"}`}>
                 {missed ? "Missed the deadline: " : "Deadline: "}
@@ -97,12 +100,13 @@ function EditTest({ test, onCancel, onSave }: { test: Sheet; onCancel: () => voi
   const [due, setDue] = useState(test.due_at ? toLocalInput(test.due_at) : "");
   const [weight, setWeight] = useState(test.weight_pct?.toString() ?? "");
   const [policy, setPolicy] = useState<AiPolicy>(test.ai_policy);
+  const [covers, setCovers] = useState(test.covers);
   return (
     <form
       className="grid gap-2 rounded-lg bg-zinc-100 p-3 sm:grid-cols-2 dark:bg-zinc-900"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ title: title.trim(), due_at: due, weight_pct: weight ? Number(weight) : null, ai_policy: policy });
+        onSave({ title: title.trim(), due_at: due, weight_pct: weight ? Number(weight) : null, ai_policy: policy, covers });
       }}
     >
       <Field label="Title" wide>
@@ -113,6 +117,9 @@ function EditTest({ test, onCancel, onSave }: { test: Sheet; onCancel: () => voi
       </Field>
       <Field label="Weight %">
         <input type="number" min={0} max={100} className={inputClass} value={weight} onChange={(e) => setWeight(e.target.value)} />
+      </Field>
+      <Field label="What it covers" wide>
+        <input className={inputClass} value={covers} maxLength={500} placeholder="e.g. Sections 1.1–1.8: logic and proofs" onChange={(e) => setCovers(e.target.value)} />
       </Field>
       <Field label="AI tutor" wide>
         <select className={inputClass} value={policy} onChange={(e) => setPolicy(e.target.value as AiPolicy)}>

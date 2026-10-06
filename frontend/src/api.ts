@@ -125,6 +125,11 @@ export interface Sheet {
   weight_pct: number | null;
   ai_policy: AiPolicy;
   book_id: number | null; // the textbook its exercises come from ("1.1.13aceg" = Rosen §1.1 ex. 13)
+  score: number | null; // graded work, once marked: score of score_max
+  score_max: number | null;
+  covers: string; // graded work: what it covers, as you wrote it
+  tags: string[]; // practice sets: "induction", lower case, no "#"
+  made_by: "me" | "tutor"; // practice sets
   exercises: Exercise[];
 }
 
@@ -139,7 +144,10 @@ export interface SheetCreate {
 }
 
 export type SheetUpdate = Partial<
-  Pick<Sheet, "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy" | "book_id">
+  Pick<
+    Sheet,
+    "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy" | "book_id" | "score" | "score_max" | "covers"
+  >
 >;
 export type ExerciseUpdate = Partial<Pick<Exercise, "label" | "effort" | "optional" | "status" | "confidence" | "prompt_md">>;
 
@@ -187,6 +195,9 @@ export interface Deadline {
   ai_policy: AiPolicy;
   exercises_total: number;
   exercises_done: number;
+  score: number | null;
+  score_max: number | null;
+  covers: string;
 }
 
 /** An exercise you worked on, for "Continue where you left off". */
@@ -414,6 +425,8 @@ export const api = {
   semester: (slug: string) => request<SemesterDetail>(`/semesters/${slug}`),
 
   materials: (slug: string) => request<Material[]>(`/semesters/${slug}/materials`),
+  /** You opened the Library: material added after `new_since` is new (null on the first visit). */
+  libraryVisit: () => request<{ new_since: string | null }>("/library/visit", { method: "POST" }),
   upload: (slug: string, file: File, contextCourseId?: number, folder?: string) => {
     const form = new FormData();
     form.append("file", file);
@@ -440,8 +453,8 @@ export const api = {
   deleteExercise: (id: number) => request<void>(`/exercises/${id}`, { method: "DELETE" }),
 
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
-  createPracticeSet: (body: { title: string; course_id: number | null }) => request<PracticeSet>("/practice-sets", json("POST", body)),
-  updatePracticeSet: (id: number, patch: { title?: string; course_id?: number | null }) =>
+  createPracticeSet: (body: { title: string; course_id: number | null; tags?: string[] }) => request<PracticeSet>("/practice-sets", json("POST", body)),
+  updatePracticeSet: (id: number, patch: { title?: string; course_id?: number | null; tags?: string[] }) =>
     request<PracticeSet>(`/practice-sets/${id}`, json("PATCH", patch)),
   saveProblemText: (exerciseId: number, prompt_md: string, keepalive = false) =>
     request<Exercise>(`/exercises/${exerciseId}`, { ...json("PATCH", { prompt_md }), keepalive }),

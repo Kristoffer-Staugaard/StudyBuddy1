@@ -1,10 +1,11 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
+from studybuddy import materials
 from studybuddy.config import settings
 from studybuddy.db import Base, get_session, make_engine
 from studybuddy.import_semester import CourseFile, SemesterFile, import_semester
@@ -127,3 +128,16 @@ def test_folder_from_zip_is_used_for_guessing(client):
     analysis = upload(client, "slides.pdf", make_pdf("Induction", landscape=True), source_path="DS827 export/Uge 40").json()
     assert analysis["guess"]["course_reason"] == "“DS827” in the folder name"
     assert analysis["guess"]["week_start"] == "2026-09-28"
+
+
+def test_new_since_your_last_visit(client, monkeypatch):
+    def visit():
+        return client.post("/api/library/visit").json()["new_since"]
+
+    assert visit() is None  # the first visit: nothing is new
+    assert visit() is None  # still the same visit (opened a PDF and came back)
+    monkeypatch.setattr(materials, "VISIT_GAP", timedelta(0))  # as if half an hour had passed each time
+    since = visit()
+    assert since is not None  # what came after the first visit is new
+    assert visit() > since
+

@@ -1,7 +1,7 @@
-// A practice set in the workspace: its header (rename, course, delete) and adding or removing
+// A practice set in the workspace: its header (rename, course, tags, delete) and adding or removing
 // problems. The problems' text is in ProblemPane.
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -9,6 +9,7 @@ import { api, type Course, type Exercise, type Sheet } from "../api";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { useConfirm } from "../components/Confirm";
 import { CourseSelect, inputClass } from "../components/Fields";
+import { knownTags, parseTags, Tags, TagsInput } from "../components/TagsInput";
 
 export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; course: Course | null; courses: Course[]; slug: string }) {
   const queryClient = useQueryClient();
@@ -17,12 +18,14 @@ export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; 
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(set.title);
   const [courseId, setCourseId] = useState(set.course_id);
+  const [tags, setTags] = useState(set.tags.join(", "));
   const [error, setError] = useState<string | null>(null);
+  const { data: allSets } = useQuery({ queryKey: ["practice-sets"], queryFn: api.practiceSets, enabled: editing });
 
   const save = async () => {
     setError(null);
     try {
-      const updated = await api.updatePracticeSet(set.id, { title: title.trim(), course_id: courseId });
+      const updated = await api.updatePracticeSet(set.id, { title: title.trim(), course_id: courseId, tags: parseTags(tags) });
       queryClient.setQueryData(["sheet", set.id], updated);
       void queryClient.invalidateQueries({ queryKey: ["practice-sets"] });
       setEditing(false);
@@ -57,7 +60,10 @@ export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; 
           <input aria-label="Title" className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
           {/* A course from another semester isn't in the list: keep it unless you pick another. */}
           <CourseSelect courses={courses} value={courses.some((c) => c.id === courseId) ? courseId : null} onChange={setCourseId} placeholder="No course" />
-          <div className="flex gap-1">
+          <div className="sm:col-span-2">
+            <TagsInput value={tags} onChange={setTags} known={knownTags(allSets ?? [])} />
+          </div>
+          <div className="flex gap-1 sm:col-start-3 sm:row-start-1">
             <button type="submit" disabled={!title.trim()} className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900">
               Save
             </button>
@@ -72,14 +78,20 @@ export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; 
             <h1 className="text-xl font-semibold tracking-tight">{set.title}</h1>
             <p className="text-xs text-zinc-500">
               {course ? `${course.code} · ${course.name}` : set.course_id ? "A course from another semester" : "No course"} · practice, doesn't count
-              towards progress
+              towards progress{set.made_by === "tutor" && " · made by the tutor"}
             </p>
+            {set.tags.length > 0 && (
+              <p className="mt-1 flex flex-wrap gap-1">
+                <Tags tags={set.tags} />
+              </p>
+            )}
           </div>
           <div className="flex gap-1 text-sm">
             <button
               onClick={() => {
                 setTitle(set.title);
                 setCourseId(set.course_id);
+                setTags(set.tags.join(", "));
                 setEditing(true);
               }}
               className="rounded-md px-2 py-1 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"

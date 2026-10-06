@@ -1,7 +1,7 @@
 """API request/response shapes (Pydantic). These are what the frontend sends and receives as JSON."""
 
 from datetime import UTC, date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -153,6 +153,11 @@ class SheetOut(BaseModel):
     weight_pct: float | None
     ai_policy: AiPolicy
     book_id: int | None  # the textbook its exercises come from
+    score: float | None  # graded work, once marked: score of score_max
+    score_max: float | None
+    covers: str  # graded work: what it covers, as you wrote it
+    tags: list[str]  # practice sets
+    made_by: Literal["me", "tutor"]  # practice sets
     exercises: list[ExerciseOut]
 
 
@@ -178,6 +183,9 @@ class SheetUpdate(BaseModel):
     weight_pct: float | None = Field(default=None, ge=0, le=100)
     ai_policy: AiPolicy | None = None
     book_id: int | None = None  # a reading of the same course; null: exercises are on the sheet
+    score: float | None = Field(default=None, ge=0)  # null clears it
+    score_max: float | None = Field(default=None, gt=0)
+    covers: str | None = Field(default=None, max_length=500)
 
 
 class SheetComplete(BaseModel):
@@ -204,14 +212,19 @@ class ExerciseUpdate(BaseModel):
     prompt_md: str | None = Field(default=None, max_length=200_000)
 
 
+Tags = Annotated[list[str], Field(max_length=12)]  # cleaned up by practice.clean_tags
+
+
 class PracticeSetCreate(BaseModel):
     title: str = Field(min_length=1, max_length=256)
     course_id: int | None = None
+    tags: Tags = []
 
 
 class PracticeSetUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=256)
     course_id: int | None = None  # sent as null: no course
+    tags: Tags | None = None
 
 
 class PracticeSetOut(SheetOut):
@@ -256,6 +269,9 @@ class DeadlineOut(BaseModel):
     ai_policy: AiPolicy
     exercises_total: int
     exercises_done: int
+    score: float | None
+    score_max: float | None
+    covers: str
 
 
 class ProgressOut(BaseModel):
@@ -457,3 +473,15 @@ class BookExerciseOut(BaseModel):
     message: str | None = None  # why it wasn't found
     page: int | None = None  # to open the book at
     images: list[str] = []  # the exercise cut out of the page, in reading order
+
+
+class LibraryVisitOut(BaseModel):
+    """Material added after `new_since` (when your previous visit ended) is new. None on your very
+    first visit: then nothing is marked new."""
+
+    new_since: datetime | None
+
+    @field_validator("new_since")
+    @classmethod
+    def _assume_utc(cls, v: datetime | None) -> datetime | None:
+        return v if v is None or v.tzinfo else v.replace(tzinfo=UTC)

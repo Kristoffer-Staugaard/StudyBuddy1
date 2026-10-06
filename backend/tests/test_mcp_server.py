@@ -273,6 +273,7 @@ async def test_the_tutor_makes_practice_sets(api):
         made = texts(await client.call_tool("create_practice_set", {
             "title": "Induktion",
             "course": "diskrete metoder",  # aliases work
+            "tags": ["#Induktion", "Beviser"],
             "problems": ["Vis at \\(n^2+n\\) er lige for alle $n \\in \\mathbb{N}$.", "Vis at $$\\sum_{k=1}^n k = \\frac{n(n+1)}{2}$$"],
         }))
         set_id = int(made.split("practice set ")[1].split(":")[0])
@@ -283,9 +284,11 @@ async def test_the_tutor_makes_practice_sets(api):
         refused = await client.call_tool("add_practice_problems", {"sheet_id": add_pdf(api, "DS827", "sheet", "Sheet", ["x"])["sheet_id"], "problems": ["x"]})
         nothing = await client.call_tool("create_practice_set", {"title": "Empty", "problems": [" "]})
 
-    assert "Induktion" in made and "(DS820), 2 problems" in made and f"/w/{set_id}?e=" in made
+    assert "Induktion" in made and "(DS820, tags induktion, beviser), 2 problems" in made and f"/w/{set_id}?e=" in made
     assert "Added 1 problems" in more and "problem 3" in more
-    assert f"set {set_id}: “Induktion” · DS820 · 0/3 done" in listing and "No practice sets for DS827" in empty
+    assert f"set {set_id}: “Induktion” · DS820 · tags induktion, beviser · 0/3 done" in listing and "by you (the tutor)" in listing
+    assert "No practice sets for DS827" in empty
+    assert (sheet["tags"], sheet["made_by"]) == (["induktion", "beviser"], "tutor")
     assert [e["label"] for e in sheet["exercises"]] == ["1", "2", "3"]
     assert sheet["exercises"][0]["prompt_md"] == "Vis at $n^2+n$ er lige for alle $n \\in \\mathbb{N}$.\n"
     assert sheet["exercises"][1]["prompt_md"] == "Vis at\n\n$$\n\\sum_{k=1}^n k = \\frac{n(n+1)}{2}\n$$\n"
