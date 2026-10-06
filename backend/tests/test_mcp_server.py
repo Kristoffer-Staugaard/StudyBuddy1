@@ -74,6 +74,7 @@ async def test_tools_are_listed(api):
     assert names == {
         "overview", "list_sheets", "get_sheet", "list_material", "search_material",
         "read_pages", "get_my_work", "update_exercise", "add_exercises", "find_in_book",
+        "create_practice_set", "add_practice_problems", "list_practice_sets",
     }
 
 
@@ -159,9 +160,11 @@ async def test_graded_work_is_guarded(api):
 async def test_prompts(api):
     async with Client(mcp_server.server) as client:
         names = {p.name for p in (await client.list_prompts()).prompts}
-        assert names == {"study_session", "help_with_exercise", "check_my_work"}
+        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic"}
         p = await client.get_prompt("check_my_work", {"course": "DS827", "exercise": "W41 problem 2"})
         assert "W41 problem 2" in p.messages[0].content.text
+        p = await client.get_prompt("practice_topic", {"topic": "proof by induction"})  # course is optional
+        assert "proof by induction" in p.messages[0].content.text and "create_practice_set" in p.messages[0].content.text
 
 
 def add_book(api, code, title, pages, toc=None):
@@ -262,3 +265,44 @@ async def test_practice_sets_show_their_problem_text(api):
     assert f"/s/test-sem/w/{s['id']}?e={ex_id}" in work  # opens in the current semester
     assert "Practice set" in sheet and "\\frac{n(n+1)}{2}" in sheet
     assert "Tagged practice" not in listing
+
+
+@pytest.mark.anyio
+async def test_the_tutor_makes_practice_sets(api):
+    async with Client(mcp_server.server) as client:
+        made = texts(await client.call_tool("create_practice_set", {
+            "title": "Induktion",
+            "course": "diskrete metoder",  # aliases work
+            "problems": ["Vis at \\(n^2+n\\) er lige for alle $n \\in \\mathbb{N}$.", "Vis at $$\\sum_{k=1}^n k = \\frac{n(n+1)}{2}$$"],
+        }))
+        set_id = int(made.split("practice set ")[1].split(":")[0])
+        more = texts(await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": ["Find $2^{10}$."]}))
+        listing = texts(await client.call_tool("list_practice_sets", {"course": "DS820"}))
+        empty = texts(await client.call_tool("list_practice_sets", {"course": "DS827"}))
+        sheet = api.get(f"/api/sheets/{set_id}").json()
+        refused = await client.call_tool("add_practice_problems", {"sheet_id": add_pdf(api, "DS827", "sheet", "Sheet", ["x"])["sheet_id"], "problems": ["x"]})
+        nothing = await client.call_tool("create_practice_set", {"title": "Empty", "problems": [" "]})
+
+    assert "Induktion" in made and "(DS820), 2 problems" in made and f"/w/{set_id}?e=" in made
+    assert "Added 1 problems" in more and "problem 3" in more
+    assert f"set {set_id}: “Induktion” · DS820 · 0/3 done" in listing and "No practice sets for DS827" in empty
+    assert [e["label"] for e in sheet["exercises"]] == ["1", "2", "3"]
+    assert sheet["exercises"][0]["prompt_md"] == "Vis at $n^2+n$ er lige for alle $n \\in \\mathbb{N}$.\n"
+    assert sheet["exercises"][1]["prompt_md"] == "Vis at\n\n$$\n\\sum_{k=1}^n k = \\frac{n(n+1)}{2}\n$$\n"
+    assert refused.is_error and "isn't a practice set" in texts(refused)
+    assert nothing.is_error
+
+
+@pytest.mark.anyio
+async def test_the_tutor_sees_screenshots_in_a_problem(api):
+    from PIL import Image as PILImage
+    import io
+    s = api.post("/api/practice-sets", json={"title": "From itslearning"}).json()
+    ex = s["exercises"][0]["id"]
+    buf = io.BytesIO()
+    PILImage.new("RGB", (200, 100), "white").save(buf, "PNG")
+    shot = api.post(f"/api/exercises/{ex}/problem-images", files={"file": ("q.png", buf.getvalue(), "image/png")}).json()
+    api.patch(f"/api/exercises/{ex}", json={"prompt_md": f"Question 3:\n\n![]({shot['url']})\n"})
+    async with Client(mcp_server.server) as client:
+        r = await client.call_tool("get_my_work", {"exercise_id": ex})
+    assert "Screenshot 1 in the problem" in texts(r) and len(images(r)) == 1

@@ -122,3 +122,22 @@ describe("code and pictures in a problem", () => {
     expect(roundTrip(md, { images: true })).toBe(md);
   });
 });
+
+describe("problems written by the tutor", () => {
+  // What backend/studybuddy/practice.editor_markdown makes of "Show \\(n^2+n\\) is even, then $$\\sum k$$ for $n=5$."
+  const fromTutor = "Show $n^2+n$ is even, then\n\n$$\n\\sum k\n$$\n\nfor $n=5$.\n";
+
+  test("their equations open as equations", () => {
+    const types: string[] = [];
+    const walk = (node: { type?: string; content?: unknown[] }) => {
+      if (node.type) types.push(node.type);
+      (node.content as { type?: string }[] | undefined)?.forEach(walk);
+    };
+    walk(shown(fromTutor));
+    expect(types.filter((t) => t.endsWith("Math"))).toEqual(["inlineMath", "blockMath", "inlineMath"]);
+  });
+
+  test("and save back unchanged", () => {
+    expect(roundTrip(fromTutor)).toBe(fromTutor);
+  });
+});

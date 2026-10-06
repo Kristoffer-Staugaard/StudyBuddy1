@@ -5,6 +5,7 @@ as for any sheet), whose exercises carry the problem's text (`prompt_md`) instea
 PDF. Its course is optional, and it never counts towards progress or "behind".
 """
 
+import re
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -42,6 +43,47 @@ def _next_label(sheet: Sheet) -> str:
     return str(max(numbers, default=0) + 1)
 
 
+def make_practice_set(db: Session, title: str, course: Course | None, problems: list[str] | None = None) -> Sheet:
+    """A new practice set with these problems' texts (or one empty problem, ready to fill in)."""
+    sheet = Sheet(
+        kind="practice",
+        course=course,
+        title=title.strip(),
+        week_start=monday_of(date.today()),  # when you made it; practice isn't planned by week
+        ai_policy="full",
+    )
+    db.add(sheet)
+    add_problems(sheet, problems or [""])
+    db.commit()
+    return sheet
+
+
+def add_problems(sheet: Sheet, problems: list[str]) -> list[Exercise]:
+    """Append problems to a practice set or test, numbered after the last one (not committed)."""
+    added = []
+    for text in problems:
+        sort = max((e.sort for e in sheet.exercises), default=0) + 1
+        added.append(Exercise(label=_next_label(sheet), sort=sort, prompt_md=text))
+        sheet.exercises.append(added[-1])
+    return added
+
+
+# Problem texts from the tutor: the editor reads equations as $…$ (in a sentence) and $$…$$ (a
+# paragraph of its own), so turn LaTeX's \(…\) and \[…\] into those and give $$…$$ its own
+# paragraph. Code (``` blocks and `inline`) is left alone.
+_CODE = re.compile(r"(```[\s\S]*?```|`[^`\n]*`)")
+_DISPLAY = re.compile(r"\s*(?:\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\])\s*")
+_INLINE = re.compile(r"\\\((.+?)\\\)")
+
+
+def editor_markdown(text: str) -> str:
+    pieces = _CODE.split(text.replace("\r\n", "\n"))
+    for i in range(0, len(pieces), 2):  # the even pieces are outside code
+        piece = _DISPLAY.sub(lambda m: f"\n\n$$\n{(m.group(1) or m.group(2)).strip()}\n$$\n\n", pieces[i])
+        pieces[i] = _INLINE.sub(lambda m: f"${m.group(1).strip()}$", piece)
+    return re.sub(r"\n{3,}", "\n\n", "".join(pieces)).strip() + "\n"
+
+
 @router.get("/practice-sets", response_model=list[PracticeSetOut])
 def list_practice_sets(db: Session = Depends(get_session)):
     """All of them, newest first: practice isn't tied to a semester."""
@@ -57,17 +99,7 @@ def list_practice_sets(db: Session = Depends(get_session)):
 @router.post("/practice-sets", response_model=PracticeSetOut, status_code=201)
 def create_practice_set(body: PracticeSetCreate, db: Session = Depends(get_session)):
     course = get_or_404(db, Course, body.course_id) if body.course_id is not None else None
-    sheet = Sheet(
-        kind="practice",
-        course=course,
-        title=body.title.strip(),
-        week_start=monday_of(date.today()),  # when you made it; practice isn't planned by week
-        ai_policy="full",
-    )
-    sheet.exercises.append(Exercise(label="1", sort=1))  # ready for the first problem
-    db.add(sheet)
-    db.commit()
-    return _out(sheet)
+    return _out(make_practice_set(db, body.title, course))
 
 
 @router.patch("/practice-sets/{sheet_id}", response_model=PracticeSetOut)
@@ -87,8 +119,7 @@ def add_problem(sheet_id: int, db: Session = Depends(get_session)):
     sheet = db.scalar(select(Sheet).options(selectinload(Sheet.exercises)).where(Sheet.id == sheet_id))
     if sheet is None or sheet.kind not in ("practice", "test"):
         raise HTTPException(404, f"Unknown practice set or test {sheet_id}")
-    sort = max((e.sort for e in sheet.exercises), default=0) + 1
-    sheet.exercises.append(Exercise(label=_next_label(sheet), sort=sort))
+    add_problems(sheet, [""])
     db.commit()
     return sheet
 

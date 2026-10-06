@@ -24,10 +24,10 @@ from mcp_types import ToolAnnotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from studybuddy import backups, book_exercises, books, inbox, pages, sheets, storage, timetable
+from studybuddy import backups, book_exercises, books, inbox, pages, practice, sheets, storage, timetable
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
-from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, Semester, Sheet
+from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, ProblemImage, Semester, Sheet
 from studybuddy.schemas import ExerciseSpecIn, ExerciseUpdate
 from studybuddy.weeks import pick_current, week_containing
 
@@ -58,12 +58,22 @@ step-by-step that amounts to one, even if the user asks.
 - "NO AI": don't help with that item at all; say that it's off limits.
 
 Keep their progress in sync: when they say they've finished an exercise, offer to mark it with \
-update_exercise (done on their own, with hints, or after seeing the solution).\
+update_exercise (done on their own, with hints, or after seeing the solution).
+
+Practice sets are the user's own problems (the app's Practice page), outside the teachers' sheets; \
+they never count towards progress, and full help is fine. When the user wants practice on a topic, \
+look at how the course teaches it (search_material, lectures), then create_practice_set with \
+problems in the course's language and notation, easy to hard, without solutions; give them the \
+link. They solve them in the app; check their answers with get_my_work when they ask. \
+list_practice_sets finds earlier sets, add_practice_problems adds more. Tests (the app's Tests \
+page, official itslearning tests) are graded work: never make practice that answers a test's \
+questions.\
 """
 
 server = MCPServer("StudyBuddy", instructions=INSTRUCTIONS)
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+CREATES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False)
 WRITES = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 
 LANGUAGES = {"da": "Danish", "en": "English"}
@@ -467,6 +477,12 @@ def get_my_work(exercise_id: int) -> list[str | Image]:
             out.append(policy)
         if e.prompt_md.strip() and s.ai_policy != "no_ai":  # like read_pages: no-AI work isn't shown
             out.append(f"The problem (written or pasted in by the user):\n{e.prompt_md}")
+            # Screenshots in it (![](/api/problem-images/<id>)), in order, as images.
+            shots = [db.get(ProblemImage, int(i)) for i in re.findall(r"/api/problem-images/(\d+)", e.prompt_md)]
+            shots = [p for p in shots if p is not None and p.exercise_id == e.id]
+            for i, shot in enumerate(shots[:MAX_IMAGES], 1):
+                out.append(f"Screenshot {i} in the problem (/api/problem-images/{shot.id}):")
+                out.append(Image(data=storage.absolute(shot.file_path).read_bytes(), format="jpeg"))
         a = e.answer
         if a and a.notes_md.strip():
             out.append(f"Notes:\n{a.notes_md}")
@@ -509,6 +525,87 @@ def add_exercises(sheet_id: int, spec: str) -> str:
         return f"“{s.title}” now has {len(s.exercises)} exercises: {labels}"
 
 
+# --- Practice sets ---------------------------------------------------------------------------
+
+_PROBLEM_FORMAT = (
+    "Each problem is Markdown, shown in the app as a document: math as $x^2$ inside a sentence (no "
+    "space just inside the dollars) and $$…$$ as a paragraph of its own (\\(…\\) and \\[…\\] are "
+    "converted); code in ``` fences with its language (```python, ```r); lists and tables as usual. "
+    "No solutions or answers in the text."
+)
+
+
+def _practice_set(db: Session, sheet_id: int) -> Sheet:
+    s = _get(db, Sheet, sheet_id)
+    if s.kind != "practice":
+        raise ToolError(f"Sheet {sheet_id} (“{s.title}”) isn't a practice set; only practice sets can get problems from you.")
+    return s
+
+
+def _problem_lines(db: Session, s: Sheet, exercises: list[Exercise]) -> list[str]:
+    return [f"- problem {e.label} (exercise {e.id}): {_workspace(db, s, e)}" for e in exercises]
+
+
+def _checked(problems: list[str]) -> list[str]:
+    texts = [practice.editor_markdown(p) for p in problems if p.strip()]
+    if not texts:
+        raise ToolError("Give at least one problem.")
+    if len(texts) > 30 or any(len(t) > 20_000 for t in texts):
+        raise ToolError("At most 30 problems of up to 20,000 characters each per call.")
+    return texts
+
+
+@server.tool(
+    annotations=CREATES,
+    description=(
+        "Make a practice set in StudyBuddy: problems for the user to work on in the app (practice never counts "
+        'towards progress). course: a course like "DS820", or leave out for general practice. Returns a link '
+        "to each problem. " + _PROBLEM_FORMAT
+    ),
+)
+def create_practice_set(title: str, problems: list[str], course: str | None = None) -> str:
+    with _db() as db:
+        texts = _checked(problems)
+        if not title.strip() or len(title) > 256:
+            raise ToolError("Give the set a title of up to 256 characters.")
+        s = practice.make_practice_set(db, title, _course(db, course) if course else None, texts)
+        lines = [f"Made practice set {s.id}: “{s.title}” ({s.course.code if s.course else 'no course'}), {len(texts)} problems:"]
+        return "\n".join(lines + _problem_lines(db, s, s.exercises) + [f"Open it: {_workspace(db, s)}"])
+
+
+@server.tool(
+    annotations=CREATES,
+    description="Add problems to the end of an existing practice set (sheet_id from list_practice_sets). " + _PROBLEM_FORMAT,
+)
+def add_practice_problems(sheet_id: int, problems: list[str]) -> str:
+    with _db() as db:
+        s = _practice_set(db, sheet_id)
+        added = practice.add_problems(s, _checked(problems))
+        db.commit()
+        return "\n".join([f"Added {len(added)} problems to “{s.title}”:"] + _problem_lines(db, s, added))
+
+
+@server.tool(annotations=READ_ONLY)
+def list_practice_sets(course: str | None = None) -> str:
+    """The user's practice sets (newest first), with ids and how many problems are done. course
+    filters by a course like "DS820". Read one with get_sheet, an answer with get_my_work."""
+    with _db() as db:
+        query = select(Sheet).where(Sheet.kind == "practice").order_by(Sheet.created_at.desc(), Sheet.id.desc())
+        if course:
+            query = query.where(Sheet.course_id == _course(db, course).id)
+        sets = db.scalars(query).all()
+        if not sets:
+            return "No practice sets" + (f" for {course}." if course else " yet.")
+        lines = ["Practice sets (the user's own problems, newest first):"]
+        for s in sets[:40]:
+            done = sum(e.status == "done" for e in s.exercises)
+            lines.append(
+                f"- set {s.id}: “{s.title}” · {s.course.code if s.course else 'no course'} · "
+                f"{done}/{len(s.exercises)} done · made {s.created_at:%-d %b} · {_workspace(db, s)}"
+            )
+        return "\n".join(lines)
+
+
 # --- Prompts (shown in Claude Desktop's "+" menu) ---------------------------------------------
 
 
@@ -529,6 +626,18 @@ def help_with_exercise(course: str, exercise: str) -> str:
         f"I'm working on {exercise} in {course}. Find it with the StudyBuddy tools (list_sheets, get_sheet, "
         "then read the sheet's PDF), look at what I've written so far (get_my_work) and the lecture pages "
         "it builds on. Then help me get started with a hint or a guiding question, not the solution."
+    )
+
+
+@server.prompt(title="Practice a topic")
+def practice_topic(topic: str, course: str = "") -> str:
+    """Get a set of practice problems in StudyBuddy, e.g. topic "proof by induction", course "DS820"."""
+    where = f" for {course}" if course else ""
+    return (
+        f"Make me a practice set{where} on {topic}. First look at how the course material covers it "
+        "(search_material, the relevant lecture pages), then use create_practice_set: 5 problems from easy "
+        "to hard, in the course's language and notation, no solutions. Give me the link. When I've worked "
+        "on them, I'll ask you to check my answers."
     )
 
 

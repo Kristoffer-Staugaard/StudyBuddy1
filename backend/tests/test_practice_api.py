@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
 from studybuddy import practice
+from studybuddy.practice import editor_markdown
 from studybuddy.config import settings
 from studybuddy.db import Base, get_session, make_engine
 from studybuddy.import_semester import CourseFile, SemesterFile, import_semester
@@ -126,3 +127,13 @@ def test_screenshots_in_a_problem(client, db, tmp_path):
     client.delete(f"/api/sheets/{s['id']}")
     assert practice.collect_orphan_images(db) == 1
     assert not (tmp_path / "problems").exists() or not list((tmp_path / "problems").rglob("*.jpg"))
+
+
+def test_tutor_math_is_made_readable_for_the_editor():
+    # \\( \\) and \\[ \\] become dollars; $$…$$ gets a paragraph of its own; code stays as it is.
+    assert editor_markdown("Show \\(n^2+n\\) is even, then $$\\sum k$$ for $n=5$.") == "Show $n^2+n$ is even, then\n\n$$\n\\sum k\n$$\n\nfor $n=5$.\n"
+    assert editor_markdown("\\[\na &= b\n\\]") == "$$\na &= b\n$$\n"
+    code = "Run `echo $$HOME`:\n\n```python\nprint('$$x$$ \\\\(y\\\\)')\n```\n"
+    assert editor_markdown(code) == code
+    fine = "Already fine:\n\n$$\nx^2\n$$\n\nDone.\n"
+    assert editor_markdown(fine) == fine
