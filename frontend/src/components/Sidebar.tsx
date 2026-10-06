@@ -23,6 +23,7 @@ const ICONS = {
   overview: <><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10" /></>,
   tests: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l3 3 5-6" /></>,
   practice: <path d="M4 20l4-1 11-11-3-3L5 16z" />,
+  notes: <><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4" /><path d="M9 12h7" /><path d="M9 16h5" /></>,
   library: <><path d="M5 4h4v16H5z" /><path d="M11 4h4v16h-4z" /><path d="M17 5l3 1-3 14-3-1z" /></>,
 };
 
@@ -30,6 +31,7 @@ const PAGES = [
   { label: "Overview", path: "", icon: ICONS.overview, end: true },
   { label: "Tests", path: "/tests", icon: ICONS.tests, end: false },
   { label: "Practice", path: "/practice", icon: ICONS.practice, end: false },
+  { label: "Notes", path: "/notes", icon: ICONS.notes, end: false },
   { label: "Library", path: "/library", icon: ICONS.library, end: false },
 ];
 

@@ -419,6 +419,90 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+// --- Notes ---
+
+export interface NoteSource {
+  material_id: number;
+  pages: string; // "2-3,5"
+  first_page: number;
+  title: string; // "Lecture 2"
+  kind: MaterialKind;
+}
+
+export interface NoteBlock {
+  id: number;
+  kind: "concept" | "cheat";
+  heading: string;
+  body_md: string; // concept: the note (Markdown, $…$ maths); cheat row: what it lets you do
+  rule_md: string; // cheat row: the rule (LaTeX)
+  section: string; // cheat row: its group
+  sources: NoteSource[];
+  exercise_ids: number[];
+  made_by: "tutor" | "me";
+  from_lecture: string | null; // the lecture whose notes run added it
+  check_status: "unchecked" | "checked" | "failed";
+  check_note: string;
+  truth_table: "ok" | "wrong" | null;
+  truth_table_note: string;
+  approved: boolean; // yours, or approved by you
+  edited_by_user: boolean;
+}
+
+export interface NoteLectureRef {
+  material_id: number;
+  title: string;
+  week_start: string;
+}
+
+export interface TopicSummary {
+  id: number;
+  title: string;
+  summary: string;
+  sections: string[]; // textbook sections: "1.3"
+  lectures: NoteLectureRef[];
+  blocks: number;
+  waiting: number; // the tutor's blocks waiting for a check
+  failed: number;
+  to_approve: number;
+  exercises_done: number;
+  exercises_total: number;
+}
+
+export interface LectureEntry {
+  material_id: number;
+  title: string;
+  week_start: string;
+  done: boolean;
+  summary: string;
+  added_to: string[];
+  new_topics: string[];
+}
+
+export interface CourseNotes {
+  course_id: number;
+  topics: TopicSummary[];
+  lectures: LectureEntry[]; // newest first, until this week
+  waiting: number;
+}
+
+export interface NoteExercise {
+  id: number;
+  label: string;
+  sheet_id: number;
+  status: Status;
+  confidence: Confidence | null;
+  optional: boolean;
+}
+
+export interface TopicDetail extends TopicSummary {
+  course_id: number;
+  edited_by_user: boolean;
+  exercises: NoteExercise[];
+  note_blocks: NoteBlock[];
+}
+
+export type NoteBlockInput = Pick<NoteBlock, "heading"> & Partial<Pick<NoteBlock, "kind" | "body_md" | "rule_md" | "section">>;
+
 export const api = {
   semesters: () => request<SemesterSummary[]>("/semesters"),
   currentSemester: () => request<SemesterDetail>("/semesters/current"),
@@ -453,6 +537,15 @@ export const api = {
   deleteExercise: (id: number) => request<void>(`/exercises/${id}`, { method: "DELETE" }),
 
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
+  courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
+  topic: (id: number) => request<TopicDetail>(`/topics/${id}`),
+  updateTopic: (id: number, patch: { title?: string; summary?: string }) => request<TopicDetail>(`/topics/${id}`, json("PATCH", patch)),
+  deleteTopic: (id: number) => request<void>(`/topics/${id}`, { method: "DELETE" }),
+  addNoteBlock: (topicId: number, block: NoteBlockInput) => request<NoteBlock>(`/topics/${topicId}/blocks`, json("POST", block)),
+  updateNoteBlock: (id: number, patch: Partial<NoteBlockInput>) => request<NoteBlock>(`/note-blocks/${id}`, json("PATCH", patch)),
+  approveNoteBlock: (id: number) => request<NoteBlock>(`/note-blocks/${id}/approve`, { method: "POST" }),
+  unapproveNoteBlock: (id: number) => request<NoteBlock>(`/note-blocks/${id}/approve`, { method: "DELETE" }),
+  deleteNoteBlock: (id: number) => request<void>(`/note-blocks/${id}`, { method: "DELETE" }),
   createPracticeSet: (body: { title: string; course_id: number | null; tags?: string[] }) => request<PracticeSet>("/practice-sets", json("POST", body)),
   updatePracticeSet: (id: number, patch: { title?: string; course_id?: number | null; tags?: string[] }) =>
     request<PracticeSet>(`/practice-sets/${id}`, json("PATCH", patch)),

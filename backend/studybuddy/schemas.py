@@ -485,3 +485,109 @@ class LibraryVisitOut(BaseModel):
     @classmethod
     def _assume_utc(cls, v: datetime | None) -> datetime | None:
         return v if v is None or v.tzinfo else v.replace(tzinfo=UTC)
+
+
+# --- Notes -----------------------------------------------------------------------------------
+
+
+class NoteSourceOut(BaseModel):
+    material_id: int
+    pages: str  # "2-3,5"
+    first_page: int  # where a link opens
+    title: str  # "Lecture 2"
+    kind: MaterialKind
+
+
+class NoteBlockOut(BaseModel):
+    id: int
+    kind: Literal["concept", "cheat"]
+    heading: str
+    body_md: str  # concept: the note; cheat row: what it lets you do
+    rule_md: str  # cheat row: the rule (LaTeX)
+    section: str  # cheat row: its group
+    sources: list[NoteSourceOut]
+    exercise_ids: list[int]
+    made_by: Literal["tutor", "me"]
+    from_lecture: str | None  # "Lecture 3": the lecture whose notes run added it
+    check_status: Literal["unchecked", "checked", "failed"]
+    check_note: str
+    truth_table: Literal["ok", "wrong"] | None
+    truth_table_note: str
+    approved: bool
+    edited_by_user: bool
+
+
+class NoteExerciseOut(BaseModel):
+    id: int
+    label: str
+    sheet_id: int
+    status: Status
+    confidence: Confidence | None
+    optional: bool
+
+
+class NoteLectureRef(BaseModel):
+    material_id: int
+    title: str
+    week_start: date
+
+
+class TopicSummaryOut(BaseModel):
+    id: int
+    title: str
+    summary: str
+    sections: list[str]
+    lectures: list[NoteLectureRef]  # the lectures its notes come from, in order
+    blocks: int
+    waiting: int  # the tutor's blocks waiting for a check
+    failed: int  # … that failed one
+    to_approve: int  # … checked, not approved by you yet
+    exercises_done: int
+    exercises_total: int  # not counting optional or skipped ones
+
+
+class LectureEntryOut(BaseModel):
+    material_id: int
+    title: str
+    week_start: date
+    done: bool  # the tutor has made notes from it
+    summary: str
+    added_to: list[str]  # topics it added to
+    new_topics: list[str]  # … of which it started these
+
+
+class CourseNotesOut(BaseModel):
+    course_id: int
+    topics: list[TopicSummaryOut]
+    lectures: list[LectureEntryOut]  # newest first, until this week
+    waiting: int  # blocks waiting for a check, all topics
+
+
+class TopicOut(TopicSummaryOut):
+    course_id: int
+    edited_by_user: bool
+    exercises: list[NoteExerciseOut]
+    note_blocks: list[NoteBlockOut]
+
+
+class TopicUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    summary: str | None = Field(default=None, max_length=2000)
+
+
+class NoteBlockIn(BaseModel):
+    """Your own note (or cheat-sheet row) in a topic."""
+
+    kind: Literal["concept", "cheat"] = "concept"
+    heading: str = Field(min_length=1, max_length=300)
+    body_md: str = Field(default="", max_length=6000)
+    rule_md: str = Field(default="", max_length=2000)
+    section: str = Field(default="", max_length=200)
+
+
+class NoteBlockUpdate(BaseModel):
+    heading: str | None = Field(default=None, min_length=1, max_length=300)
+    body_md: str | None = Field(default=None, max_length=6000)
+    rule_md: str | None = Field(default=None, max_length=2000)
+    section: str | None = Field(default=None, max_length=200)
+

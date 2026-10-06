@@ -270,6 +270,84 @@ class ClassSession(Base):
     course: Mapped[Course] = relationship()
 
 
+NoteKind = Literal["concept", "cheat"]
+CheckStatus = Literal["unchecked", "checked", "failed"]
+
+
+class Topic(Base):
+    """A topic of a course in Notes ("Logical equivalences"): concept notes and cheat-sheet rows,
+    written by the tutor from the course material (and checked against it) or by you.
+
+    `sections` are the textbook sections it covers ("1.3"): exercises labelled 1.3.x belong to it.
+    Topics are listed in `sort` order, the order they came up in the course."""
+
+    __tablename__ = "topic"
+    __table_args__ = (UniqueConstraint("course_id", "title"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("course.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    summary: Mapped[str] = mapped_column(Text, default="")  # 1–3 sentences at the top of the topic
+    sections: Mapped[list[str]] = mapped_column(JSON, default=list)
+    sort: Mapped[int] = mapped_column(default=0)
+    edited_by_user: Mapped[bool] = mapped_column(default=False)  # title/summary changed by you: the tutor leaves them
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    course: Mapped[Course] = relationship()
+    blocks: Mapped[list["NoteBlock"]] = relationship(
+        back_populates="topic", cascade="all, delete-orphan", order_by="NoteBlock.sort"
+    )
+
+
+class NoteBlock(Base):
+    """One piece of a topic: a concept (heading + Markdown note with $…$ maths) or a cheat-sheet
+    row (name · rule · what it lets you do, grouped by `section`; "Does not hold" rows state ≢).
+
+    The tutor's blocks must cite the pages they come from (`sources`); a second tutor chat re-reads
+    those pages and records the check. StudyBuddy itself checks any propositional-logic claim by
+    truth table. A block you edited, or wrote, is never changed by the tutor."""
+
+    __tablename__ = "note_block"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topic.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(16))  # NoteKind
+    heading: Mapped[str] = mapped_column(String(300))  # a concept's heading; a row's name ("De Morgan")
+    body_md: Mapped[str] = mapped_column(Text, default="")  # concept: the note; row: what it lets you do
+    rule_md: Mapped[str] = mapped_column(Text, default="")  # row: the rule, in LaTeX
+    section: Mapped[str] = mapped_column(String(200), default="")  # row: its group on the cheat sheet
+    # [{"material_id": 3, "pages": "2-3"}]: where in the course material it comes from.
+    sources: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    exercise_ids: Mapped[list[int]] = mapped_column(JSON, default=list)  # exercises that practise exactly this
+    made_by: Mapped[str] = mapped_column(String(16), default="tutor")  # "tutor" | "me"
+    # The lecture whose notes run added it ("New · added from Lecture 3").
+    from_material_id: Mapped[int | None] = mapped_column(ForeignKey("material.id", ondelete="SET NULL"))
+    check_status: Mapped[str] = mapped_column(String(16), default="unchecked")  # CheckStatus
+    check_note: Mapped[str] = mapped_column(Text, default="")  # what was checked, or what's wrong
+    checked_at: Mapped[datetime | None]
+    truth_table: Mapped[str | None] = mapped_column(String(8))  # "ok" | "wrong"; None: nothing to check
+    truth_table_note: Mapped[str] = mapped_column(Text, default="")
+    approved_at: Mapped[datetime | None]  # you've read it and it looks right
+    edited_by_user: Mapped[bool] = mapped_column(default=False)
+    sort: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    topic: Mapped[Topic] = relationship(back_populates="blocks")
+    from_material: Mapped[Material | None] = relationship()
+
+
+class LectureNotes(Base):
+    """A lecture the tutor has made notes from, with a line on what it covered (the Notes page's
+    lecture list). Lectures without a row are "without notes yet"."""
+
+    __tablename__ = "lecture_notes"
+
+    material_id: Mapped[int] = mapped_column(ForeignKey("material.id", ondelete="CASCADE"), primary_key=True)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    done_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
 class FeedSync(Base):
     """When an outside feed (the itslearning calendar) was last fetched, and whether it worked."""
 

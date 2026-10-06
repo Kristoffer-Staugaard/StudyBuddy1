@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from studybuddy import answers, api, backups, book_exercises, inbox, materials, pages, practice, sheets, storage, timetable
+from studybuddy import answers, api, backups, book_exercises, inbox, materials, notes, pages, practice, sheets, storage, timetable
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 
@@ -32,6 +32,7 @@ app.include_router(timetable.router, prefix="/api")
 app.include_router(book_exercises.router, prefix="/api")
 app.include_router(backups.router, prefix="/api")
 app.include_router(practice.router, prefix="/api")
+app.include_router(notes.router, prefix="/api")
 
 # In dev, Vite serves the frontend on :5173. After `make build`, this process serves it too,
 # so the whole app runs from a single command on :8000.

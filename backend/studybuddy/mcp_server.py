@@ -24,10 +24,10 @@ from mcp_types import ToolAnnotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from studybuddy import backups, book_exercises, books, inbox, pages, practice, sheets, storage, timetable
+from studybuddy import backups, book_exercises, books, inbox, notes, pages, practice, sheets, storage, timetable
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
-from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, ProblemImage, Semester, Sheet
+from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, NoteBlock, ProblemImage, Semester, Sheet, Topic
 from studybuddy.schemas import ExerciseSpecIn, ExerciseUpdate
 from studybuddy.weeks import pick_current, week_containing
 
@@ -67,7 +67,13 @@ problems in the course's language and notation, easy to hard, without solutions;
 link. They solve them in the app; check their answers with get_my_work when they ask. \
 list_practice_sets finds earlier sets, add_practice_problems adds more. Tests (the app's Tests \
 page, official itslearning tests) are graded work: never make practice that answers a test's \
-questions.\
+questions.
+
+Notes (the app's Notes page) are each course's topics, with concept notes and cheat-sheet rows, \
+made from the course material: the prompt "Make notes for new lectures" writes them and "Check new \
+notes" checks them, in a separate chat. They must never contain anything false: say only what the \
+material says, cite the exact pages, and never change what the user wrote or edited (the tools \
+refuse it). StudyBuddy checks propositional logic itself by truth table and refuses notes that fail.\
 """
 
 server = MCPServer("StudyBuddy", instructions=INSTRUCTIONS)
@@ -618,6 +624,153 @@ def list_practice_sets(course: str | None = None) -> str:
         return "\n".join(lines)
 
 
+# --- Notes: topics, concept notes and cheat-sheet rows -----------------------------------------
+
+
+def _notes_call(fn, *args):
+    try:
+        return fn(*args)
+    except notes.NoteError as e:
+        raise ToolError(str(e)) from None
+
+
+def _check_text(b: NoteBlock) -> str:
+    status = {"unchecked": "WAITING FOR A CHECK", "checked": "checked", "failed": "FAILED A CHECK"}[b.check_status]
+    if b.check_note:
+        status += f" ({b.check_note})"
+    if b.truth_table:
+        status += f" · truth table: {b.truth_table}"
+    return status
+
+
+@server.tool(annotations=READ_ONLY)
+def notes_overview(course: str | None = None) -> str:
+    """Notes so far: each course's topics (ids, textbook sections, blocks and their checks), the
+    lectures until this week without notes yet, and how many blocks are waiting for a check. course: e.g. "DS820";
+    leave out for all courses this semester."""
+    with _db() as db:
+        courses = [_course(db, course)] if course else _semester(db).courses
+        lines = []
+        for c in courses:
+            topics = db.scalars(select(Topic).where(Topic.course_id == c.id).order_by(Topic.sort)).all()
+            lines.append(f"{c.code} {c.name}:")
+            if not topics:
+                lines.append("  No topics yet.")
+            for t in topics:
+                waiting = sum(b.check_status == "unchecked" and b.made_by == "tutor" for b in t.blocks)
+                failed = sum(b.check_status == "failed" for b in t.blocks)
+                states = [f"{len(t.blocks)} blocks"] + ([f"{waiting} waiting for a check"] if waiting else []) + ([f"{failed} FAILED"] if failed else [])
+                sections = f" · §{', '.join(t.sections)}" if t.sections else ""
+                lines.append(f"  - topic {t.id} “{t.title}”{sections} · {', '.join(states)}")
+            todo = notes.lectures_without_notes(db, c, date.today())
+            if todo:
+                lines.append("  Lectures without notes yet (oldest first):")
+                for m in todo:
+                    lines.append(f"  - material {m.id} “{m.title}”, {_week(c.semester, m.week_start)}, {m.page_count} pages")
+        return "\n".join(lines)
+
+
+@server.tool(annotations=READ_ONLY)
+def get_topic(topic_id: int) -> str:
+    """One topic: its summary, textbook sections, the exercises on them, and every block with its
+    id, sources, check and whether the user wrote or edited it (never change those)."""
+    with _db() as db:
+        t = _get(db, Topic, topic_id)
+        lines = [f"Topic {t.id} “{t.title}” ({t.course.code}) · sections: {', '.join(t.sections) or 'none'}"]
+        lines.append(f"Summary: {t.summary or '(none)'}" + (" (edited by the user: leave it)" if t.edited_by_user else ""))
+        exercises = notes.topic_exercises(db, t)
+        if exercises:
+            lines.append("Exercises on it: " + ", ".join(f"{e.label} (exercise {e.id}, {_status(e.status, e.confidence)})" for e in exercises))
+        for b in t.blocks:
+            who = "WRITTEN BY THE USER" if b.made_by == "me" else ("EDITED BY THE USER: never change it" if b.edited_by_user else "by the tutor")
+            lines.append("")
+            if b.kind == "cheat":
+                lines.append(f"block {b.id} · cheat-sheet row [{b.section}] “{b.heading}” · {who}")
+                lines.append(f"  Rule: {b.rule_md}")
+                lines.append(f"  What it lets you do: {b.body_md}")
+            else:
+                lines.append(f"block {b.id} · concept “{b.heading}” · {who}")
+                lines.append(b.body_md)
+            if b.sources:
+                lines.append(f"  Sources: {notes.describe_sources(db, b.sources)}")
+            lines.append(f"  Check: {_check_text(b)}")
+        if not t.blocks:
+            lines.append("No blocks yet.")
+        return "\n".join(lines)
+
+
+@server.tool(annotations=CREATES)
+def create_topic(course: str, title: str, summary: str, sections: list[str]) -> str:
+    """A new topic in a course's notes, only for a subject that has none yet (check notes_overview).
+    summary: 1-3 sentences on what the topic is about. sections: the textbook sections it covers,
+    e.g. ["1.3"]; exercises labelled 1.3.x then belong to it."""
+    with _db() as db:
+        t = _notes_call(notes.create_topic, db, _course(db, course), title, summary, sections)
+        db.commit()
+        return f"Made topic {t.id} “{t.title}” in {t.course.code}. Add its notes with add_notes."
+
+
+@server.tool(annotations=WRITES)
+def update_topic(topic_id: int, title: str | None = None, summary: str | None = None, sections: list[str] | None = None) -> str:
+    """Change a topic's title, summary or textbook sections (not if the user edited them)."""
+    with _db() as db:
+        t = _get(db, Topic, topic_id)
+        _notes_call(notes.update_topic, t, title, summary, sections)
+        db.commit()
+        return f"Updated topic {t.id} “{t.title}”."
+
+
+@server.tool(annotations=CREATES)
+def add_notes(topic_id: int, blocks: list[notes.NoteIn], from_lecture: int | None = None) -> str:
+    """Add blocks to the end of a topic: concepts (heading + short Markdown note with $…$ maths)
+    and cheat-sheet rows (name, LaTeX rule, what it lets you do, section). Each must cite the exact
+    pages it comes from. from_lecture: the lecture (material id) these notes are made from. All or
+    nothing: if one block breaks a rule, none are saved and the reply says why."""
+    with _db() as db:
+        t = _get(db, Topic, topic_id)
+        lecture = _get(db, Material, from_lecture) if from_lecture is not None else None
+        added = _notes_call(notes.add_notes, db, t, blocks, lecture)
+        db.commit()
+        logic = sum(b.truth_table == "ok" for b in added)
+        extra = f" StudyBuddy's truth table confirmed the logic in {logic} of them." if logic else ""
+        return f"Added {len(added)} blocks to “{t.title}” (ids {', '.join(str(b.id) for b in added)}), waiting for a check.{extra}"
+
+
+@server.tool(annotations=WRITES)
+def revise_note(block_id: int, changes: notes.NoteChanges) -> str:
+    """Fix one of your own blocks, e.g. after it failed a check (read the check note first). It
+    goes back to waiting for a check. Blocks the user wrote or edited can't be changed."""
+    with _db() as db:
+        b = _get(db, NoteBlock, block_id)
+        _notes_call(notes.revise_note, db, b, changes)
+        db.commit()
+        return f"Revised block {b.id} “{b.heading}”; it's waiting for a check again."
+
+
+@server.tool(annotations=WRITES)
+def record_check(block_id: int, verdict: Literal["checked", "failed"], note: str) -> str:
+    """Record your check of a block you did NOT write, after re-reading every page it cites:
+    "checked" only if every claim is right (note: the pages you re-read), else "failed" with
+    exactly what's wrong and what the material says instead."""
+    with _db() as db:
+        b = _get(db, NoteBlock, block_id)
+        _notes_call(notes.record_check, b, verdict, note)
+        db.commit()
+        return f"Block {b.id} “{b.heading}”: {verdict}."
+
+
+@server.tool(annotations=WRITES)
+def finish_lecture(material_id: int, summary: str) -> str:
+    """Mark a lecture's notes as done, with one or two sentences on what it covered (shown in the
+    app's lecture list)."""
+    with _db() as db:
+        m = _get(db, Material, material_id)
+        _notes_call(notes.finish_lecture, db, m, summary)
+        db.commit()
+        left = len(notes.lectures_without_notes(db, m.course, date.today()))
+        return f"“{m.title}” is done. {left} lecture{'' if left == 1 else 's'} of {m.course.code} still without notes."
+
+
 # --- Prompts (shown in Claude Desktop's "+" menu) ---------------------------------------------
 
 
@@ -651,6 +804,59 @@ def practice_topic(topic: str, course: str = "") -> str:
         "to hard, in the course's language and notation, no solutions, tagged with the topic (reuse my tags "
         "from list_practice_sets if one fits). Give me the link. When I've worked "
         "on them, I'll ask you to check my answers."
+    )
+
+
+@server.prompt(title="Make notes for new lectures")
+def make_notes(course: str = "") -> str:
+    """Write notes and cheat-sheet rows for lectures that have none yet, e.g. course "DS820"."""
+    where = f" in {course}" if course else ""
+    scope = f'"{course}"' if course else "no course"
+    return (
+        f"Make notes for my new lectures{where}. Work like this:\n"
+        f"1. Call notes_overview ({scope}). If any blocks failed a check, fix those first with revise_note, "
+        "following the checker's note.\n"
+        "2. Take the lectures without notes, oldest first, one at a time. Read every page with read_pages "
+        "(handwritten pages come back as images: read them carefully). If the lecture names textbook "
+        "sections, read those too.\n"
+        "3. Decide which topics it belongs to. Prefer adding to an existing topic: read it with get_topic first "
+        "and don't repeat what's there. Make a new topic (create_topic) only for a new subject, named after it, "
+        "with its textbook sections.\n"
+        "4. Write the notes with add_notes, in English, in the lecture's own notation:\n"
+        "   - Concept blocks: a heading (a question like 'What does ≡ mean?' when that helps), 1-3 plain "
+        "sentences giving the intuition first, then the definition or formula in LaTeX, one tiny worked "
+        "example, and a 'Watch out:' line with a counterexample when there's a common mistake.\n"
+        "   - Cheat-sheet rows for each law, rule, formula or definition worth looking up: its name, the "
+        "rule in LaTeX, and one sentence on what it lets you do (how you use it, not the rule again). Group "
+        "them in sections. Put what does NOT hold in a section 'Does not hold', with ≢ and when the two "
+        "sides differ.\n"
+        "   - Say only what the material says, and cite the exact pages of every block. If the lecture and "
+        "the book differ, follow the lecture and say so. Work out every example yourself and double-check it.\n"
+        "   - Keep it short: don't copy the slides, no filler.\n"
+        "5. finish_lecture with one or two sentences on what the lecture covered.\n"
+        "When you're done, tell me what you added, and remind me to open a NEW chat and run 'Check new "
+        "notes', so a fresh pair of eyes checks everything before it reaches my cheat sheet."
+    )
+
+
+@server.prompt(title="Check new notes")
+def check_notes(course: str = "") -> str:
+    """Check the notes waiting for a check against the course material (use a new chat)."""
+    where = f" in {course}" if course else ""
+    scope = f'"{course}"' if course else "no course"
+    return (
+        f"Check the new notes{where} against the course material. You didn't write them: check them like a "
+        "strict examiner.\n"
+        f"1. notes_overview ({scope}) shows which topics have blocks waiting for a check.\n"
+        "2. For each, read the topic with get_topic, then re-read every page each waiting block cites "
+        "(read_pages; handwriting comes back as images).\n"
+        "3. Check every claim: that the material really says it; that definitions and formulas match exactly "
+        "(symbols, conditions, edge cases); that examples are right (redo them yourself); that each 'does not "
+        "hold' row really fails where it says; and that nothing is added that the material doesn't support.\n"
+        "4. record_check: 'checked' only if everything is right, with a note naming the pages you re-read; "
+        "otherwise 'failed', saying exactly what's wrong and what the material says instead. Don't fix blocks "
+        "yourself.\n"
+        "At the end, tell me how many passed and what failed."
     )
 
 

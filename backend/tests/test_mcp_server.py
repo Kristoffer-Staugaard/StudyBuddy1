@@ -75,6 +75,8 @@ async def test_tools_are_listed(api):
         "overview", "list_sheets", "get_sheet", "list_material", "search_material",
         "read_pages", "get_my_work", "update_exercise", "add_exercises", "find_in_book",
         "create_practice_set", "add_practice_problems", "list_practice_sets",
+        "notes_overview", "get_topic", "create_topic", "update_topic", "add_notes", "revise_note",
+        "record_check", "finish_lecture",
     }
 
 
@@ -160,7 +162,7 @@ async def test_graded_work_is_guarded(api):
 async def test_prompts(api):
     async with Client(mcp_server.server) as client:
         names = {p.name for p in (await client.list_prompts()).prompts}
-        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic"}
+        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic", "make_notes", "check_notes"}
         p = await client.get_prompt("check_my_work", {"course": "DS827", "exercise": "W41 problem 2"})
         assert "W41 problem 2" in p.messages[0].content.text
         p = await client.get_prompt("practice_topic", {"topic": "proof by induction"})  # course is optional
