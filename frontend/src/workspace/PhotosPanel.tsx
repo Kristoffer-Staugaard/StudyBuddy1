@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api, type Photo } from "../api";
+import { useConfirm } from "../components/Confirm";
 
 interface Props {
   exerciseId: number;
@@ -19,9 +20,10 @@ export function PhotosPanel({ photos, uploading, onUpload, onChanged }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState<Photo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const confirm = useConfirm();
 
   const remove = async (photo: Photo) => {
-    if (!window.confirm("Delete this photo?")) return;
+    if (!(await confirm("Delete this photo?", { action: "Delete", danger: true }))) return;
     try {
       await api.deletePhoto(photo.id);
       onChanged();

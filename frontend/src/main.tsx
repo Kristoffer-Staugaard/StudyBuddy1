@@ -9,6 +9,7 @@ import { Loading } from "./components/States";
 import { CoursePage } from "./pages/CoursePage";
 import { CurrentSemesterRedirect } from "./pages/CurrentSemesterRedirect";
 import { Library } from "./pages/Library";
+import { PracticePage } from "./pages/PracticePage";
 import { SemesterDashboard } from "./pages/SemesterDashboard";
 
 const queryClient = new QueryClient({
@@ -23,6 +24,7 @@ const router = createBrowserRouter([
       { path: "s/:slug", element: <SemesterDashboard /> },
       { path: "s/:slug/library", element: <Library /> },
       { path: "s/:slug/c/:code", element: <CoursePage /> },
+      { path: "s/:slug/practice", element: <PracticePage /> },
       // The viewer pulls in PDF.js (~1 MB), so load it only when a PDF is opened.
       {
         path: "s/:slug/w/:sheetId",

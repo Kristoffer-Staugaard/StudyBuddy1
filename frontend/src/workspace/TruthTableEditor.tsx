@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
+import { useConfirm } from "../components/Confirm";
 import { fillPattern, MAX_COLUMNS, MAX_ROWS, nextValue, type Cell, type TruthTable } from "./truthTable";
 
 const SYMBOLS = ["¬", "∧", "∨", "⊕", "⇒", "⇔", "→", "↔", "≡", "(", ")"];
@@ -23,7 +24,8 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
 
   // Cancel (or Escape inside the panel) closes it, but not silently over a table you've worked on.
   const changed = JSON.stringify(table) !== JSON.stringify(initial);
-  const cancel = () => (!changed || window.confirm("Discard the changes to this table?")) && onCancel();
+  const confirm = useConfirm();
+  const cancel = async () => (!changed || (await confirm("Discard the changes to this table?", { action: "Discard" }))) && onCancel();
 
   // Opened from "Edit table" further down the notes: bring the panel into view.
   const panel = useRef<HTMLElement>(null);

@@ -31,7 +31,7 @@ function chipKey(e: Exercise): string {
   return e.status === "done" ? `done_${e.confidence ?? "solo"}` : e.status;
 }
 
-export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId: number; sheetId: number; hasBook?: boolean }) {
+export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId: number | null; sheetId: number; hasBook?: boolean }) {
   const { exercise: e } = props;
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);

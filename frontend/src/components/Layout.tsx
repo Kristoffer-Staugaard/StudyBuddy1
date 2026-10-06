@@ -2,19 +2,22 @@ import { Link, NavLink, Outlet, ScrollRestoration, useMatch } from "react-router
 
 import { InboxButton } from "../inbox/InboxButton";
 import { UploadProvider, useUpload } from "../upload/UploadProvider";
+import { ConfirmProvider } from "./Confirm";
 import { SemesterSwitcher } from "./SemesterSwitcher";
 import { ToastProvider } from "./Toast";
 
 export function Layout() {
   return (
     <ToastProvider>
-      <UploadProvider>
-        <div className="min-h-screen">
-          <Header />
-          <Main />
-        </div>
-        <ScrollRestoration />
-      </UploadProvider>
+      <ConfirmProvider>
+        <UploadProvider>
+          <div className="min-h-screen">
+            <Header />
+            <Main />
+          </div>
+          <ScrollRestoration />
+        </UploadProvider>
+      </ConfirmProvider>
     </ToastProvider>
   );
 }
@@ -53,6 +56,9 @@ function Header() {
             </NavLink>
             <NavLink to={`/s/${slug}/library`} className={navClass}>
               Library
+            </NavLink>
+            <NavLink to={`/s/${slug}/practice`} className={navClass}>
+              Practice
             </NavLink>
             <div className="ml-auto flex items-center gap-1 sm:ml-2">
               <InboxButton slug={slug} />

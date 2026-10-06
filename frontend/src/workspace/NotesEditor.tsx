@@ -9,6 +9,7 @@ import { useRef, useState, type ReactNode } from "react";
 import "katex/dist/katex.min.css";
 
 import { EquationEditor } from "./EquationEditor";
+import { isImage } from "./PhotosPanel";
 import { notesExtensions, notesMarkdown, type EquationKind } from "./notesMarkdown";
 import { emptyTable, fromCells, type TruthTable } from "./truthTable";
 import { TruthTableEditor } from "./TruthTableEditor";
@@ -19,9 +20,14 @@ const SYMBOLS = ["¬", "∧", "∨", "⊕", "⇒", "⇔", "∀", "∃", "∈", "
 interface Props {
   markdown: string; // initial content; the editor owns it from then on
   onChange: (markdown: string) => void;
+  placeholder?: string;
+  label?: string; // what screen readers call the text box
+  /** Allow pictures in the text (a problem's screenshots): pasted, dropped or picked, uploaded
+   * by this, which returns the picture's URL. */
+  onImage?: (file: File) => Promise<string>;
 }
 
-export function NotesEditor({ markdown, onChange }: Props) {
+export function NotesEditor({ markdown, onChange, placeholder = "Write your answer…", label = "Notes", onImage }: Props) {
   // Only real edits save. Opening a note can change the document without changing the note
   // (e.g. an empty line added after a table at the end, so you can type below it); saving then
   // would mark an untouched exercise "in progress".
@@ -33,10 +39,13 @@ export function NotesEditor({ markdown, onChange }: Props) {
   openEquation.current = setEquation;
   // Until you've clicked into the text there's no real cursor: new things go at the end.
   const hadFocus = useRef(false);
+  // Pictures pasted or dropped into the text (the editor is created once, so through a ref).
+  const addImages = useRef<(files: File[], at?: number) => void>(() => {});
+  const takeImages = (files: FileList | undefined) => (onImage ? Array.from(files ?? []).filter(isImage) : []);
   const editor = useEditor({
     extensions: [
-      ...notesExtensions({ onEquationClick: (kind, latex, pos) => openEquation.current({ latex, kind, pos }) }),
-      Placeholder.configure({ placeholder: "Write your answer…" }),
+      ...notesExtensions({ onEquationClick: (kind, latex, pos) => openEquation.current({ latex, kind, pos }), images: !!onImage }),
+      Placeholder.configure({ placeholder }),
     ],
     content: markdown,
     contentType: "markdown",
@@ -55,22 +64,55 @@ export function NotesEditor({ markdown, onChange }: Props) {
       }
     },
     editorProps: {
+      handlePaste: (_view, event) => {
+        const files = takeImages(event.clipboardData?.files);
+        if (!files.length) return false;
+        addImages.current(files); // at the cursor (and the answer's photo paste leaves it alone)
+        return true;
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        const files = moved ? [] : takeImages(event.dataTransfer?.files);
+        if (!files.length) return false;
+        event.preventDefault();
+        addImages.current(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos);
+        return true;
+      },
       attributes: {
         class:
           "prose prose-sm prose-zinc dark:prose-invert max-w-none min-h-48 px-4 py-3 focus:outline-none [&_table]:my-2 [&_td]:border [&_th]:border [&_td]:px-2 [&_th]:px-2 [&_td]:border-zinc-300 [&_th]:border-zinc-300 dark:[&_td]:border-zinc-700 dark:[&_th]:border-zinc-700",
-        "aria-label": "Notes",
+        "aria-label": label,
       },
     },
   });
 
   // A truth table being built (at the cursor) or edited (the table at from..to).
   const [truthTable, setTruthTable] = useState<{ table: TruthTable; from: number | null; to: number | null } | null>(null);
+  const [uploading, setUploading] = useState(0);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   if (!editor) return null;
   const atCursor = () => {
     // Moved first, on its own: the equation commands go by the cursor from before their chain.
     if (!hadFocus.current) editor.commands.focus("end");
     return editor.chain().focus();
+  };
+
+  addImages.current = async (files, at) => {
+    if (!onImage) return;
+    setImageError(null);
+    setUploading((n) => n + files.length);
+    for (const file of files) {
+      try {
+        const src = await onImage(file);
+        if (at === undefined) atCursor().setImage({ src }).run();
+        else editor.chain().focus().insertContentAt(at, { type: "image", attrs: { src } }).run();
+      } catch (e) {
+        setImageError((e as Error).message);
+      } finally {
+        setUploading((n) => n - 1);
+      }
+    }
   };
 
   const saveEquation = (latex: string, kind: EquationKind) => {
@@ -116,7 +158,26 @@ export function NotesEditor({ markdown, onChange }: Props) {
         truthTableOpen={truthTable !== null}
         onEquation={() => setEquation({ latex: "", kind: "inline", pos: null })}
         equationOpen={equation !== null}
+        onPicture={onImage && (() => picker.current?.click())}
       />
+      {onImage && (
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*,.heic,.heif"
+          multiple
+          hidden
+          onChange={(e) => {
+            void addImages.current(takeImages(e.target.files ?? undefined));
+            e.target.value = "";
+          }}
+        />
+      )}
+      {(uploading > 0 || imageError) && (
+        <p className={`text-xs ${imageError ? "text-rose-600" : "text-zinc-500"}`}>
+          {imageError ?? `Adding ${uploading === 1 ? "the picture" : `${uploading} pictures`}…`}
+        </p>
+      )}
       <TableBar
         editor={editor}
         onEditTruthTable={(found) => setTruthTable(found)}
@@ -147,7 +208,14 @@ export function NotesEditor({ markdown, onChange }: Props) {
   );
 }
 
-function Toolbar(props: { editor: Editor; onTruthTable: () => void; truthTableOpen: boolean; onEquation: () => void; equationOpen: boolean }) {
+function Toolbar(props: {
+  editor: Editor;
+  onTruthTable: () => void;
+  truthTableOpen: boolean;
+  onEquation: () => void;
+  equationOpen: boolean;
+  onPicture?: () => void; // only where pictures are allowed
+}) {
   const { editor, onTruthTable, truthTableOpen } = props;
   // Re-render when the selection or content changes, so buttons show what's active.
   const state = useEditorState({
@@ -203,6 +271,11 @@ function Toolbar(props: { editor: Editor; onTruthTable: () => void; truthTableOp
         <Tool label="Insert a table" onClick={() => run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }))}>⊞ Table</Tool>
         <Tool label="Build a truth table" onClick={onTruthTable} disabled={truthTableOpen}>⊞ Truth table</Tool>
         <Tool label="Insert an equation" onClick={props.onEquation} disabled={props.equationOpen}>∑ Equation</Tool>
+        {props.onPicture && (
+          <Tool label="Insert a screenshot or photo (or paste one with ⌘V)" onClick={props.onPicture}>
+            🖼 Picture
+          </Tool>
+        )}
       </div>
       <div className="flex flex-wrap gap-0.5" aria-label="Symbols">
         {SYMBOLS.map((s) => (

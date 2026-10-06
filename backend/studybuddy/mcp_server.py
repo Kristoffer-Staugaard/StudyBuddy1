@@ -119,6 +119,12 @@ def _week(sem: Semester, start: date) -> str:
     return f"week {w.iso_week} ({what})"
 
 
+def _workspace(db: Session, sheet: Sheet, exercise: Exercise | None = None) -> str:
+    """Link to the sheet in the app (a practice set without a course opens in the current semester)."""
+    slug = sheet.course.semester.slug if sheet.course else _semester(db).slug
+    return _link(f"/s/{slug}/w/{sheet.id}" + (f"?e={exercise.id}" if exercise else ""))
+
+
 def _policy(sheet: Sheet | None) -> str | None:
     if sheet is None or sheet.kind != "graded":
         return None
@@ -241,7 +247,9 @@ def list_sheets(course: str, which: Literal["open", "all"] = "open") -> str:
     with ids and how much is done. "open" leaves out finished ones."""
     with _db() as db:
         c = _course(db, course)
-        rows = db.scalars(select(Sheet).where(Sheet.course_id == c.id).order_by(Sheet.week_start, Sheet.id)).all()
+        rows = db.scalars(
+            select(Sheet).where(Sheet.course_id == c.id, Sheet.kind != "practice").order_by(Sheet.week_start, Sheet.id)
+        ).all()
         lines = [f"{c.code} {c.name}: sheets"]
         for s in rows:
             counted = [e for e in s.exercises if not e.optional and e.status != "skipped"]
@@ -264,6 +272,14 @@ def get_sheet(sheet_id: int) -> str:
     with _db() as db:
         s = _get(db, Sheet, sheet_id)
         c = s.course
+        if s.kind == "practice":
+            lines = [f"Practice set {s.id}: “{s.title}” · {f'{c.code} {c.name}' if c else 'no course'} (the user's own problems)"]
+            for e in s.exercises:
+                lines.append(f"- problem {e.label} (exercise {e.id}): {_status(e.status, e.confidence)}")
+                if e.prompt_md.strip():
+                    lines.append(f"  Problem text:\n{e.prompt_md}")
+            lines.append(f"Workspace: {_workspace(db, s)}")
+            return "\n".join(lines)
         lines = [f"Sheet {s.id}: “{s.title}” · {c.code} {c.name} · {_week(c.semester, s.week_start)}"]
         if policy := _policy(s):
             lines.append(policy)
@@ -432,10 +448,13 @@ def get_my_work(exercise_id: int) -> list[str | Image]:
         e = _get(db, Exercise, exercise_id)
         s = e.sheet
         out: list[str | Image] = [
-            f"Exercise {e.label} (id {e.id}) on “{s.title}”, {s.course.code}: {_status(e.status, e.confidence)}"
+            f"Exercise {e.label} (id {e.id}) on “{s.title}”, {s.course.code if s.course else 'practice, no course'}: "
+            f"{_status(e.status, e.confidence)}"
         ]
         if policy := _policy(s):
             out.append(policy)
+        if e.prompt_md.strip():
+            out.append(f"The problem (written or pasted in by the user):\n{e.prompt_md}")
         a = e.answer
         if a and a.notes_md.strip():
             out.append(f"Notes:\n{a.notes_md}")
@@ -448,9 +467,9 @@ def get_my_work(exercise_id: int) -> list[str | Image]:
             out.append(Image(data=storage.absolute(photo.file_path).read_bytes(), format="jpeg"))
         if len(e.photos) > MAX_IMAGES:
             out.append(f"(+{len(e.photos) - MAX_IMAGES} more photos not shown)")
-        if len(out) == 1 + (1 if _policy(s) else 0):
+        if not (a and (a.notes_md.strip() or a.code.strip())) and not e.photos:
             out.append("No work saved yet for this exercise.")
-        out.append(f"Workspace: {_link(f'/s/{s.course.semester.slug}/w/{s.id}?e={e.id}')}")
+        out.append(f"Workspace: {_workspace(db, s, e)}")
         return out
 
 

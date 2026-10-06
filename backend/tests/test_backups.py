@@ -18,6 +18,8 @@ def data(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "backup_dir", str(backup_dir))
     (data_dir / "answers" / "7").mkdir(parents=True)
     (data_dir / "answers" / "7" / "photo.jpg").write_bytes(b"jpeg")
+    (data_dir / "problems" / "9").mkdir(parents=True)
+    (data_dir / "problems" / "9" / "shot.jpg").write_bytes(b"screenshot")
     (data_dir / "files" / "2026-autumn" / "DS820").mkdir(parents=True)
     (data_dir / "files" / "2026-autumn" / "DS820" / "sheet-1.pdf").write_bytes(b"%PDF sheet 1")
     db = sqlite3.connect(data_dir / "studybuddy.db")
@@ -42,7 +44,7 @@ def test_backup_holds_the_database_and_photos_and_copies_the_pdfs(data, tmp_path
     path = backups.backup_now()
     assert path.parent == backup_dir / "daily" and path.name.startswith("studybuddy-")
     with zipfile.ZipFile(path) as z:
-        assert set(z.namelist()) == {"README.txt", "studybuddy.db", "answers/7/photo.jpg"}
+        assert set(z.namelist()) == {"README.txt", "studybuddy.db", "answers/7/photo.jpg", "problems/9/shot.jpg"}
         z.extract("studybuddy.db", tmp_path / "out")
     assert notes(tmp_path / "out" / "studybuddy.db") == ["my proof"]
     assert (backup_dir / "files" / "2026-autumn" / "DS820" / "sheet-1.pdf").read_bytes() == b"%PDF sheet 1"
@@ -115,6 +117,7 @@ def test_restore_puts_the_backup_back_and_keeps_the_current_data(data, monkeypat
     assert restore.main([datetime.now().strftime("%Y-%m-%d")]) == 0
     assert notes(data_dir / "studybuddy.db") == ["my proof"]
     assert (data_dir / "answers" / "7" / "photo.jpg").read_bytes() == b"jpeg"
+    assert (data_dir / "problems" / "9" / "shot.jpg").read_bytes() == b"screenshot"
     assert (data_dir / "files" / "2026-autumn" / "DS820" / "sheet-1.pdf").exists()  # from the PDF copy
     [aside] = data_dir.glob("before-restore-*")
     assert notes(aside / "studybuddy.db") == ["later mistake"]

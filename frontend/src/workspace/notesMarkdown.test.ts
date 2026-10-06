@@ -5,8 +5,8 @@ import { describe, expect, test } from "vitest";
 import { notesExtensions, notesMarkdown, tidyMarkdown } from "./notesMarkdown";
 
 /** Open Markdown in the editor and save it again, as happens when you edit a note. */
-function roundTrip(markdown: string): string {
-  const editor = new Editor({ extensions: notesExtensions(), content: markdown, contentType: "markdown" });
+function roundTrip(markdown: string, options: Parameters<typeof notesExtensions>[0] = {}): string {
+  const editor = new Editor({ extensions: notesExtensions(options), content: markdown, contentType: "markdown" });
   const out = notesMarkdown(editor);
   editor.destroy();
   return out;
@@ -102,5 +102,23 @@ describe("equations", () => {
     }
     expect(editor.getJSON().content?.[0]?.content?.map((n) => n.type)).toEqual(["text"]);
     editor.destroy();
+  });
+});
+
+describe("code and pictures in a problem", () => {
+  test("code blocks keep their language and indentation", () => {
+    const md = "Finish it:\n\n```python\ndef f(n):\n    if n < 2:\n        return n\n    return f(n - 1) + f(n - 2)\n```\n\n```r\nx <- c(1, 2, 3)\nmean(x)\n```\n";
+    expect(roundTrip(md)).toBe(md);
+  });
+
+  test("code is coloured", () => {
+    const editor = new Editor({ extensions: notesExtensions(), content: "```python\ndef f(n):\n    return n\n```\n", contentType: "markdown" });
+    expect(editor.view.dom.querySelector("pre .hljs-keyword")?.textContent).toBe("def");
+    editor.destroy();
+  });
+
+  test("a pasted screenshot is kept as a picture", () => {
+    const md = "Question 3 from the test:\n\n![](/api/problem-images/12)\n\nWhat is $x$?\n";
+    expect(roundTrip(md, { images: true })).toBe(md);
   });
 });

@@ -94,7 +94,7 @@ def course_sheets(course_id: int, db: Session = Depends(get_session)):
     return db.scalars(
         select(Sheet)
         .options(selectinload(Sheet.exercises))
-        .where(Sheet.course_id == course_id)
+        .where(Sheet.course_id == course_id, Sheet.kind != "practice")  # practice: its own page
         .order_by(Sheet.week_start, Sheet.id)
     ).all()
 
@@ -102,6 +102,8 @@ def course_sheets(course_id: int, db: Session = Depends(get_session)):
 @router.post("/sheets", response_model=SheetOut, status_code=201)
 def create_sheet(body: SheetCreate, db: Session = Depends(get_session)):
     course = get_or_404(db, Course, body.course_id)
+    if body.kind == "practice":
+        raise HTTPException(422, "Practice sets are made on the Practice page.")
     if body.kind == "graded" and body.due_at is None:
         raise HTTPException(422, "A graded item needs a due date.")
     week_start = body.week_start or (monday_of(body.due_at.date()) if body.due_at else None)
@@ -133,9 +135,13 @@ def update_sheet(sheet_id: int, body: SheetUpdate, db: Session = Depends(get_ses
         if body.title:
             sheet.title = body.title.strip()
         if body.week_start:
+            if sheet.course is None:
+                raise HTTPException(409, "A practice set has no weeks.")
             check_week(sheet.course, body.week_start)
             sheet.week_start = body.week_start
     if body.kind and body.kind != sheet.kind:
+        if "practice" in (body.kind, sheet.kind):
+            raise HTTPException(409, "A practice set can't become a course sheet, or the other way round.")
         sheet.kind = body.kind
         if body.kind == "graded" and sheet.ai_policy == "full":
             sheet.ai_policy = "hints_only"
@@ -234,6 +240,8 @@ def update_exercise(exercise_id: int, body: ExerciseUpdate, db: Session = Depend
         exercise.effort = body.effort
     if body.optional is not None:
         exercise.optional = body.optional
+    if body.prompt_md is not None:
+        exercise.prompt_md = body.prompt_md
     if body.status:
         _set_status(db, exercise, body.status, body.confidence)
     elif body.confidence and exercise.status == "done":
@@ -267,7 +275,7 @@ def semester_progress(slug: str, today: date | None = None, db: Session = Depend
         select(Sheet)
         .options(selectinload(Sheet.exercises))
         .join(Course)
-        .where(Course.semester_id == sem.id)
+        .where(Course.semester_id == sem.id, Sheet.kind != "practice")  # practice never counts
         .order_by(Sheet.week_start, Sheet.id)
     ).all()
 

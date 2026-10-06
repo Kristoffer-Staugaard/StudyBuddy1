@@ -243,3 +243,22 @@ async def test_overview_lists_upcoming_classes(api):
     assert "DS820 lecture, Odense U55: Sets and set operations (sections 2.1 and 2.2)" in overview
     assert "DS827 exercise class, Odense U168: CANCELLED" in overview
     assert "Too far ahead" not in overview
+
+
+@pytest.mark.anyio
+async def test_practice_sets_show_their_problem_text(api):
+    s = api.post("/api/practice-sets", json={"title": "Induction practice"}).json()
+    ex_id = s["exercises"][0]["id"]
+    api.patch(f"/api/exercises/{ex_id}", json={"prompt_md": "Prove $1+2+\\dots+n=\\frac{n(n+1)}{2}$."})
+    api.put(f"/api/exercises/{ex_id}/answer", json={"notes_md": "Base case n=1."})
+    ds820 = next(c["id"] for c in api.get("/api/semesters/test-sem").json()["courses"] if c["code"] == "DS820")
+    api.post("/api/practice-sets", json={"title": "Tagged practice", "course_id": ds820})
+
+    async with Client(mcp_server.server) as client:
+        work = texts(await client.call_tool("get_my_work", {"exercise_id": ex_id}))
+        sheet = texts(await client.call_tool("get_sheet", {"sheet_id": s["id"]}))
+        listing = texts(await client.call_tool("list_sheets", {"course": "DS820", "which": "all"}))
+    assert "practice, no course" in work and "\\frac{n(n+1)}{2}" in work and "Base case n=1." in work
+    assert f"/s/test-sem/w/{s['id']}?e={ex_id}" in work  # opens in the current semester
+    assert "Practice set" in sheet and "\\frac{n(n+1)}{2}" in sheet
+    assert "Tagged practice" not in listing

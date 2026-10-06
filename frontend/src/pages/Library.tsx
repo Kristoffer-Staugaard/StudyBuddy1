@@ -5,6 +5,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { api, type Course, type Material, type MaterialKind, type MaterialUpdate, type SemesterDetail } from "../api";
 import { CourseSelect, inputClass, KindSelect, WeekSelect } from "../components/Fields";
 import { SearchResults } from "../components/SearchResults";
+import { useConfirm } from "../components/Confirm";
 import { ErrorState, Loading } from "../components/States";
 import { useToast } from "../components/Toast";
 import { KIND_BADGE, KIND_LABEL, weekHeading } from "../labels";
@@ -154,6 +155,7 @@ function MaterialRow({ material: m, course, sem }: { material: Material; course:
   const [editing, setEditing] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
+  const confirm = useConfirm();
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["materials", sem.slug] });
 
   const remove = useMutation({
@@ -183,7 +185,12 @@ function MaterialRow({ material: m, course, sem }: { material: Material; course:
           Edit
         </button>
         <button
-          onClick={() => window.confirm(`Delete “${m.title}”? The PDF is removed from StudyBuddy, along with any exercises you've tracked for it.`) && remove.mutate()}
+          onClick={async () =>
+            (await confirm(`Delete “${m.title}”? The PDF is removed from StudyBuddy, along with any exercises you've tracked for it.`, {
+              action: "Delete",
+              danger: true,
+            })) && remove.mutate()
+          }
           disabled={remove.isPending}
           className="rounded px-2 py-0.5 text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950"
         >

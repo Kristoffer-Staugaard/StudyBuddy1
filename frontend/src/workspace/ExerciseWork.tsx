@@ -12,9 +12,11 @@ import { useAnswerDraft, type SaveState } from "./useAnswerDraft";
 
 type Tab = "notes" | "photos" | "code";
 
-const tabKey = (course: Course) => `studybuddy:tab:${course.code}`;
+// A practice set without a course remembers its own tab, and its code is Python.
+const tabKey = (course: Course | null) => `studybuddy:tab:${course?.code ?? "practice"}`;
+const NO_COURSE_EDITORS = ["python"];
 
-function rememberedTab(course: Course): Tab | null {
+function rememberedTab(course: Course | null): Tab | null {
   try {
     const saved = localStorage.getItem(tabKey(course));
     return saved === "python" ? "code" : ((saved as Tab | null) ?? null); // "python" before R existed
@@ -25,7 +27,7 @@ function rememberedTab(course: Course): Tab | null {
 
 interface Props {
   exercise: Exercise;
-  course: Course;
+  course: Course | null; // null: a practice set without a course
   sheetId: number;
   slug: string;
   py: CodeRunner; // one Python and one R per workspace, shared by its exercises
@@ -34,8 +36,9 @@ interface Props {
 
 export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) {
   const queryClient = useQueryClient();
-  const hasR = course.editors.includes("r");
-  const hasCode = hasR || course.editors.includes("python");
+  const editors = course?.editors ?? NO_COURSE_EDITORS;
+  const hasR = editors.includes("r");
+  const hasCode = hasR || editors.includes("python");
 
   const onSaved = (answer: Answer) => {
     queryClient.setQueryData(["answer", exercise.id], answer);
@@ -44,7 +47,8 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
   };
   const refreshProgress = () => {
     void queryClient.invalidateQueries({ queryKey: ["sheet", sheetId] });
-    void queryClient.invalidateQueries({ queryKey: ["sheets", course.id] });
+    void queryClient.invalidateQueries({ queryKey: ["sheets", course?.id ?? null] });
+    void queryClient.invalidateQueries({ queryKey: ["practice-sets"] });
     void queryClient.invalidateQueries({ queryKey: ["progress", slug] });
   };
   const { answer, error, draft, update, saveState } = useAnswerDraft(exercise.id, onSaved);
@@ -93,6 +97,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
   uploadRef.current = upload;
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return; // taken already, e.g. a screenshot pasted into the problem's text
       const files = Array.from(e.clipboardData?.files ?? []).filter(isImage);
       if (files.length) {
         e.preventDefault();

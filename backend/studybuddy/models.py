@@ -10,7 +10,7 @@ from studybuddy.db import Base
 from studybuddy.weeks import Week, semester_weeks
 
 MaterialKind = Literal["lecture", "sheet", "solution", "assignment", "past_exam", "reading", "other"]
-SheetKind = Literal["exercise", "graded"]
+SheetKind = Literal["exercise", "graded", "practice"]
 Status = Literal["not_started", "in_progress", "done", "skipped"]
 Confidence = Literal["solo", "hints", "solution"]  # how a "done" was achieved
 Effort = Literal["S", "M", "L"]
@@ -98,6 +98,10 @@ class Sheet(Base):
     quiz, e-test). Usually backed by a PDF in the library, but it doesn't have to be (a quiz, or
     "book exercises 2.1–2.5").
 
+    A practice set (kind "practice") is your own: problems you wrote or pasted in (or the tutor
+    added), each with its problem text on the exercise. Its course is optional, and it never
+    counts towards progress.
+
     A sheet without exercises counts as a single exercise, tracked by its own `status`. Once split
     into exercises, those are tracked instead. For graded sheets `status` = done means handed in.
     """
@@ -105,7 +109,8 @@ class Sheet(Base):
     __tablename__ = "sheet"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    course_id: Mapped[int] = mapped_column(ForeignKey("course.id", ondelete="CASCADE"), index=True)
+    # None only for a practice set that isn't about one course.
+    course_id: Mapped[int | None] = mapped_column(ForeignKey("course.id", ondelete="CASCADE"), index=True)
     material_id: Mapped[int | None] = mapped_column(ForeignKey("material.id", ondelete="CASCADE"), unique=True)
     # Course, week and title mirror the material when there is one (kept in sync on edit).
     week_start: Mapped[date]
@@ -121,7 +126,7 @@ class Sheet(Base):
     book_id: Mapped[int | None] = mapped_column(ForeignKey("material.id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
-    course: Mapped[Course] = relationship()
+    course: Mapped[Course | None] = relationship()
     material: Mapped[Material | None] = relationship(back_populates="sheet", foreign_keys=[material_id])
     book: Mapped[Material | None] = relationship(foreign_keys=[book_id])
     exercises: Mapped[list["Exercise"]] = relationship(
@@ -143,12 +148,16 @@ class Exercise(Base):
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     # Where it is in the sheet's textbook, once looked up (see studybuddy.book_exercises).
     book_ref: Mapped[dict | None] = mapped_column(JSON)
+    # The problem itself, for exercises not on a PDF (practice sets): Markdown like the notes,
+    # with equations, code blocks and pasted screenshots (ProblemImage).
+    prompt_md: Mapped[str] = mapped_column(Text, default="", server_default="")
 
     sheet: Mapped[Sheet] = relationship(back_populates="exercises")
     answer: Mapped["Answer | None"] = relationship(back_populates="exercise", cascade="all, delete-orphan")
     photos: Mapped[list["AnswerPhoto"]] = relationship(
         back_populates="exercise", cascade="all, delete-orphan", order_by="AnswerPhoto.created_at"
     )
+    problem_images: Mapped[list["ProblemImage"]] = relationship(cascade="all, delete-orphan")
 
 
 class StatusEvent(Base):
@@ -207,6 +216,20 @@ class AnswerPhoto(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
     exercise: Mapped[Exercise] = relationship(back_populates="photos")
+
+
+class ProblemImage(Base):
+    """A screenshot or photo pasted into a problem's text, which shows it as
+    ![](/api/problem-images/<id>). Stored as JPEG at data/<file_path>."""
+
+    __tablename__ = "problem_image"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise_id: Mapped[int] = mapped_column(ForeignKey("exercise.id", ondelete="CASCADE"), index=True)
+    file_path: Mapped[str] = mapped_column(String(512))
+    width: Mapped[int]
+    height: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
 SessionKind = Literal["lecture", "exercise_class", "lab", "other"]

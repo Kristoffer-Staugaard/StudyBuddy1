@@ -4,11 +4,21 @@
 // underline, colours or fonts.
 
 import type { Editor } from "@tiptap/core";
+import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
+import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
+import python from "highlight.js/lib/languages/python";
+import r from "highlight.js/lib/languages/r";
+import { createLowlight } from "lowlight";
+
+// Code blocks are coloured like in an editor. Only the courses' languages are loaded (each one
+// adds to the download); a block without a language (the </> button) is coloured as whichever of
+// them it looks like. Stored as ```python … ``` fences.
+const lowlight = createLowlight({ python, r });
 
 // Equations are stored as $…$ (in a line) and $$…$$ (on their own line), which the tutor reads
 // as LaTeX. They're built in the equation editor, never typed as LaTeX, so typing "$" in text
@@ -44,6 +54,9 @@ export type EquationKind = "inline" | "block";
 export interface NotesOptions {
   /** Clicking an equation (to edit it): its kind, LaTeX and position in the document. */
   onEquationClick?: (kind: EquationKind, latex: string, pos: number) => void;
+  /** Allow pictures (screenshots in a problem's text), stored as ![](url). Notes keep photos
+   * in their own tab instead. */
+  images?: boolean;
 }
 
 export function notesExtensions(options: NotesOptions = {}) {
@@ -51,9 +64,12 @@ export function notesExtensions(options: NotesOptions = {}) {
   return [
     StarterKit.configure({
       underline: false, // Markdown can't store it
+      codeBlock: false, // the coloured one below
       link: { openOnClick: false, autolink: true },
       heading: { levels: [1, 2, 3, 4] },
     }),
+    CodeBlockLowlight.configure({ lowlight }),
+    ...(options.images ? [Image] : []),
     TableKit.configure({ table: { resizable: false } }),
     TaskList,
     TaskItem.configure({ nested: true }),

@@ -13,7 +13,7 @@ import time
 import uuid
 from datetime import date
 from pathlib import Path, PurePosixPath
-from typing import BinaryIO
+from typing import BinaryIO, Literal
 
 from studybuddy.config import settings
 
@@ -103,12 +103,16 @@ def clean_staging(max_age_hours: float = 24) -> None:
             f.unlink(missing_ok=True)
 
 
-# --- Photos of answers ---------------------------------------------------------------------
+# --- Photos of answers, and images in problems --------------------------------------------
+# answers/<exercise id>/… are photos of your work, problems/<exercise id>/… screenshots pasted
+# into a practice problem's text.
+
+PhotoFolder = Literal["answers", "problems"]
 
 
-def save_answer_photo(exercise_id: int, jpeg: bytes) -> str:
+def save_answer_photo(exercise_id: int, jpeg: bytes, folder: PhotoFolder = "answers") -> str:
     """Store a photo for an exercise; returns its path relative to the data dir."""
-    relpath = str(PurePosixPath("answers", str(exercise_id), f"{uuid.uuid4().hex}.jpg"))
+    relpath = str(PurePosixPath(folder, str(exercise_id), f"{uuid.uuid4().hex}.jpg"))
     path = absolute(relpath)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(jpeg)
@@ -124,10 +128,10 @@ def delete_answer_photo(relpath: str) -> None:
         pass
 
 
-def clean_orphan_photos(known: set[str]) -> int:
-    """Delete photo files no answer refers to any more (left behind when an exercise, sheet or
+def clean_orphan_photos(known: set[str], folder: PhotoFolder = "answers") -> int:
+    """Delete photo files nothing refers to any more (left behind when an exercise, sheet or
     PDF was deleted). Returns how many were removed."""
-    root = settings.data_dir / "answers"
+    root = settings.data_dir / folder
     if not root.exists():
         return 0
     removed = 0

@@ -8,6 +8,7 @@
 import type { MathfieldElement, Selector } from "mathlive";
 import { useEffect, useRef, useState } from "react";
 
+import { useConfirm } from "../components/Confirm";
 import { fromLatex, toLatex } from "./equationLines";
 import type { EquationKind } from "./notesMarkdown";
 
@@ -107,6 +108,7 @@ function LineField({ Mathfield, id, initial, setup }: { Mathfield: Mathfield; id
 }
 
 export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: Props) {
+  const confirm = useConfirm();
   const panel = useRef<HTMLElement>(null);
   const [Mathfield, setMathfield] = useState<Mathfield | null>(null);
   const nextId = useRef(0);
@@ -221,7 +223,7 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
   const severalLines = latex.startsWith("\\begin{aligned}");
   const where: EquationKind = severalLines ? "block" : kind; // several lines can't sit in a sentence
   const changed = latex !== toLatex(fromLatex(initial.latex)) || where !== initial.kind;
-  const cancel = () => (!changed || window.confirm("Discard the changes to this equation?")) && onCancel();
+  const cancel = async () => (!changed || (await confirm("Discard the changes to this equation?", { action: "Discard" }))) && onCancel();
   const empty = lines.every((l) => isEmpty(l.latex));
 
   return (

@@ -95,7 +95,7 @@ export interface MaterialCreate {
 
 export type MaterialUpdate = Partial<Pick<Material, "course_id" | "week_start" | "kind" | "title">>;
 
-export type SheetKind = "exercise" | "graded";
+export type SheetKind = "exercise" | "graded" | "practice";
 export type Status = "not_started" | "in_progress" | "done" | "skipped";
 export type Confidence = "solo" | "hints" | "solution";
 export type Effort = "S" | "M" | "L";
@@ -109,11 +109,12 @@ export interface Exercise {
   optional: boolean;
   status: Status;
   confidence: Confidence | null;
+  prompt_md: string; // the problem's text, for exercises not on a PDF (practice sets)
 }
 
 export interface Sheet {
   id: number;
-  course_id: number;
+  course_id: number | null; // null: a practice set not about one course
   material_id: number | null;
   week_start: string;
   title: string;
@@ -140,7 +141,20 @@ export interface SheetCreate {
 export type SheetUpdate = Partial<
   Pick<Sheet, "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy" | "book_id">
 >;
-export type ExerciseUpdate = Partial<Pick<Exercise, "label" | "effort" | "optional" | "status" | "confidence">>;
+export type ExerciseUpdate = Partial<Pick<Exercise, "label" | "effort" | "optional" | "status" | "confidence" | "prompt_md">>;
+
+/** Your own problems, outside the teachers' sheets. Never counts towards progress. */
+export interface PracticeSet extends Sheet {
+  course_code: string | null;
+  created_at: string;
+}
+
+export interface ProblemImage {
+  id: number;
+  url: string;
+  width: number;
+  height: number;
+}
 
 export interface ParsedExercise {
   label: string;
@@ -397,6 +411,19 @@ export const api = {
   addExercises: (sheetId: number, spec: string) => request<Sheet>(`/sheets/${sheetId}/exercises`, json("POST", { spec })),
   updateExercise: (id: number, patch: ExerciseUpdate) => request<Exercise>(`/exercises/${id}`, json("PATCH", patch)),
   deleteExercise: (id: number) => request<void>(`/exercises/${id}`, { method: "DELETE" }),
+
+  practiceSets: () => request<PracticeSet[]>("/practice-sets"),
+  createPracticeSet: (body: { title: string; course_id: number | null }) => request<PracticeSet>("/practice-sets", json("POST", body)),
+  updatePracticeSet: (id: number, patch: { title?: string; course_id?: number | null }) =>
+    request<PracticeSet>(`/practice-sets/${id}`, json("PATCH", patch)),
+  saveProblemText: (exerciseId: number, prompt_md: string, keepalive = false) =>
+    request<Exercise>(`/exercises/${exerciseId}`, { ...json("PATCH", { prompt_md }), keepalive }),
+  addProblem: (setId: number) => request<PracticeSet>(`/practice-sets/${setId}/problems`, { method: "POST" }),
+  uploadProblemImage: (exerciseId: number, file: File | Blob) => {
+    const form = new FormData();
+    form.append("file", file, file instanceof File ? file.name : "screenshot");
+    return request<ProblemImage>(`/exercises/${exerciseId}/problem-images`, { method: "POST", body: form });
+  },
 
   sheet: (id: number) => request<Sheet>(`/sheets/${id}`),
   answerSummary: (sheetId: number) => request<AnswerSummary[]>(`/sheets/${sheetId}/answer-summary`),

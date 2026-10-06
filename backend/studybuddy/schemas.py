@@ -135,13 +135,14 @@ class ExerciseOut(BaseModel):
     optional: bool
     status: Status
     confidence: Confidence | None
+    prompt_md: str  # the problem's text, for exercises not on a PDF (practice sets)
 
 
 class SheetOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    course_id: int
+    course_id: int | None  # None: a practice set not about one course
     material_id: int | None
     week_start: date
     title: str
@@ -200,6 +201,34 @@ class ExerciseUpdate(BaseModel):
     optional: bool | None = None
     status: Status | None = None
     confidence: Confidence | None = None
+    prompt_md: str | None = Field(default=None, max_length=200_000)
+
+
+class PracticeSetCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=256)
+    course_id: int | None = None
+
+
+class PracticeSetUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=256)
+    course_id: int | None = None  # sent as null: no course
+
+
+class PracticeSetOut(SheetOut):
+    course_code: str | None
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def _assume_utc(cls, v: datetime) -> datetime:
+        return v if v.tzinfo else v.replace(tzinfo=UTC)
+
+
+class ProblemImageOut(BaseModel):
+    id: int
+    url: str
+    width: int
+    height: int
 
 
 class CourseProgressOut(BaseModel):

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
 import { api, type AiPolicy, type Sheet, type SheetUpdate, type Week } from "../api";
+import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
 import { weekLabel } from "../labels";
 import { ExerciseChip } from "./ExerciseChip";
@@ -27,6 +28,7 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
   const [editingDeadline, setEditingDeadline] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pickingBook, setPickingBook] = useState(false);
+  const confirm = useConfirm();
   const { done, total } = sheetCounts(sheet);
   const courseId = sheet.course_id;
   const complete = useProgressMutation(slug, courseId, (status: "done" | "not_started") => api.completeSheet(sheet.id, status));
@@ -86,7 +88,8 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
               !sheet.material_id && {
                 label: "Delete",
                 danger: true,
-                onClick: () => window.confirm(`Delete “${sheet.title}” and its exercises?`) && remove.mutate(undefined),
+                onClick: async () =>
+                  (await confirm(`Delete “${sheet.title}” and its exercises?`, { action: "Delete", danger: true })) && remove.mutate(undefined),
               },
             ]}
           />

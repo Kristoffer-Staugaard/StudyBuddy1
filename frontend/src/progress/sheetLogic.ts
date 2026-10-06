@@ -21,18 +21,20 @@ export function isComplete(s: Sheet): boolean {
   return done >= total;
 }
 
-/** Refresh everything that depends on sheets after a change. */
-export function useRefreshProgress(slug: string, courseId: number) {
+/** Refresh everything that depends on sheets after a change (courseId null: a practice set
+ * without a course). */
+export function useRefreshProgress(slug: string, courseId: number | null) {
   const queryClient = useQueryClient();
   return () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: ["sheets", courseId] }),
       queryClient.invalidateQueries({ queryKey: ["progress", slug] }),
+      queryClient.invalidateQueries({ queryKey: ["practice-sets"] }),
     ]);
 }
 
 /** Wrap an API call so it refreshes progress afterwards and exposes pending/error state. */
-export function useProgressMutation<A>(slug: string, courseId: number, fn: (arg: A) => Promise<unknown>) {
+export function useProgressMutation<A>(slug: string, courseId: number | null, fn: (arg: A) => Promise<unknown>) {
   const refresh = useRefreshProgress(slug, courseId);
   return useMutation({ mutationFn: fn, onSuccess: refresh });
 }

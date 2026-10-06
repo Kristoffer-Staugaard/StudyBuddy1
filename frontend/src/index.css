@@ -40,6 +40,48 @@ body {
   margin: 0.25rem 0;
 }
 
+/* Code blocks, coloured by lowlight (highlight.js class names). The block's background is dark
+   in both themes (Tailwind Typography), so one set of colours, after GitHub's dark theme. */
+.tiptap pre code {
+  white-space: pre; /* keep indentation and long lines as written; scroll sideways */
+}
+.tiptap pre .hljs-keyword,
+.tiptap pre .hljs-selector-tag {
+  color: #ff7b72;
+}
+.tiptap pre .hljs-string,
+.tiptap pre .hljs-regexp {
+  color: #a5d6ff;
+}
+.tiptap pre .hljs-number,
+.tiptap pre .hljs-literal,
+.tiptap pre .hljs-operator,
+.tiptap pre .hljs-meta {
+  color: #79c0ff;
+}
+.tiptap pre .hljs-comment {
+  color: #8b949e;
+  font-style: italic;
+}
+.tiptap pre .hljs-title,
+.tiptap pre .hljs-title.function_ {
+  color: #d2a8ff;
+}
+.tiptap pre .hljs-built_in,
+.tiptap pre .hljs-type,
+.tiptap pre .hljs-variable.language_ {
+  color: #ffa657;
+}
+
+/* Pictures in a problem's text (screenshots) */
+.tiptap img {
+  max-width: 100%;
+  border-radius: 0.375rem;
+}
+.tiptap img.ProseMirror-selectednode {
+  @apply outline-2 outline-violet-500;
+}
+
 /* Equations: in the notes (KaTeX) and in the equation editor (MathLive) */
 .tiptap .tiptap-mathematics-render--editable {
   cursor: pointer;

@@ -10,6 +10,8 @@ import { KIND_LABEL, weekLabel } from "../labels";
 import { SplitInput } from "../progress/SheetCard";
 import { BookPanel } from "../workspace/BookExercise";
 import { ExerciseWork } from "../workspace/ExerciseWork";
+import { AddProblem, DeleteProblem, PracticeSetHeader } from "../workspace/PracticeSet";
+import { ProblemPane } from "../workspace/ProblemPane";
 import { usePython } from "../workspace/usePython";
 import { useR } from "../workspace/useR";
 
@@ -31,7 +33,9 @@ export function WorkspacePage() {
   if (error) return <ErrorState error={error} />;
 
   const s = sheet.data!;
-  const course = sem.data!.courses.find((c) => c.id === s.course_id)!;
+  // Your own practice set: the problem's text instead of a PDF, and maybe no course.
+  const practice = s.kind === "practice";
+  const course = sem.data!.courses.find((c) => c.id === s.course_id) ?? null;
   const week = sem.data!.weeks.find((w) => w.start === s.week_start);
   const exercises = s.exercises;
   const current = exercises.find((e) => e.id === Number(params.get("e"))) ?? exercises[0];
@@ -40,7 +44,7 @@ export function WorkspacePage() {
   const worked = new Map((summary.data ?? []).map((x) => [x.exercise_id, x.notes || x.code || x.photos > 0]));
 
   // PDFs you can show on the left: this sheet first, then the same week's material, then the rest.
-  const courseMaterials = (materials.data ?? []).filter((m) => m.course_id === course.id);
+  const courseMaterials = (materials.data ?? []).filter((m) => m.course_id === s.course_id);
   const ordered = [
     ...courseMaterials.filter((m) => m.id === s.material_id),
     ...courseMaterials.filter((m) => m.id !== s.material_id && m.week_start === s.week_start),
@@ -58,43 +62,66 @@ export function WorkspacePage() {
             onClick={() => setMobilePane(p)}
             className={`flex-1 rounded-md py-1 ${mobilePane === p ? "bg-white shadow-sm dark:bg-zinc-800" : "text-zinc-500"}`}
           >
-            {p === "pdf" ? "Sheet" : "Answer"}
+            {p === "pdf" ? (practice ? "Problem" : "Sheet") : "Answer"}
           </button>
         ))}
       </div>
 
       <div className="grid gap-4 lg:h-[calc(100dvh-6rem)] lg:grid-cols-2">
         <section className={`min-w-0 space-y-2 lg:flex lg:flex-col ${mobilePane === "pdf" ? "" : "hidden lg:flex"}`}>
-          <PdfPicker materials={ordered} value={shownPdf} sheetMaterialId={s.material_id} onChange={setPdfChoice} />
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-xl bg-zinc-100 p-2 dark:bg-zinc-900/60">
-            {shownPdf ? (
-              <PdfViewer key={shownPdf} url={materialFileUrl(shownPdf)} />
-            ) : (
-              <p className="p-6 text-sm text-zinc-500">This sheet has no PDF. Upload course material to show it here.</p>
-            )}
-          </div>
-        </section>
-
-        <section className={`min-w-0 space-y-4 lg:overflow-y-auto lg:pr-1 ${mobilePane === "answer" ? "" : "hidden lg:block"}`}>
-          <header className="space-y-1">
-            <Link to={`/s/${slug}/c/${course.code}`} className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
-              ← {course.code} · {course.name}
-            </Link>
-            <h1 className="text-xl font-semibold tracking-tight">{s.title}</h1>
-            {week && <p className="text-xs text-zinc-500">{weekLabel(week)}</p>}
-          </header>
-
-          {exercises.length === 0 ? (
-            <div className="space-y-2 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-              <p className="text-sm text-zinc-600 dark:text-zinc-300">
-                Split this sheet into exercises to write answers for each one.
-              </p>
-              <SplitInput sheet={s} slug={slug!} onClose={() => void sheet.refetch()} />
+          {practice ? (
+            <div className="min-h-0 flex-1 overflow-y-auto rounded-xl bg-zinc-100 p-3 dark:bg-zinc-900/60">
+              {current ? (
+                <ProblemPane key={current.id} exercise={current} sheetId={s.id} />
+              ) : (
+                <p className="p-3 text-sm text-zinc-500">This set has no problems. Add one on the right.</p>
+              )}
             </div>
           ) : (
             <>
-              <ExercisePicker exercises={exercises} current={current} worked={worked} onSelect={select} />
-              <StatusBar exercise={current} slug={slug!} courseId={course.id} sheetId={s.id} />
+              <PdfPicker materials={ordered} value={shownPdf} sheetMaterialId={s.material_id} onChange={setPdfChoice} />
+              <div className="min-h-0 flex-1 overflow-y-auto rounded-xl bg-zinc-100 p-2 dark:bg-zinc-900/60">
+                {shownPdf ? (
+                  <PdfViewer key={shownPdf} url={materialFileUrl(shownPdf)} />
+                ) : (
+                  <p className="p-6 text-sm text-zinc-500">This sheet has no PDF. Upload course material to show it here.</p>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+
+        <section className={`min-w-0 space-y-4 lg:overflow-y-auto lg:pr-1 ${mobilePane === "answer" ? "" : "hidden lg:block"}`}>
+          {practice ? (
+            <PracticeSetHeader set={s} course={course} courses={sem.data!.courses} slug={slug!} />
+          ) : (
+            <header className="space-y-1">
+              <Link to={`/s/${slug}/c/${course!.code}`} className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+                ← {course!.code} · {course!.name}
+              </Link>
+              <h1 className="text-xl font-semibold tracking-tight">{s.title}</h1>
+              {week && <p className="text-xs text-zinc-500">{weekLabel(week)}</p>}
+            </header>
+          )}
+
+          {exercises.length === 0 ? (
+            practice ? (
+              <AddProblem sheetId={s.id} onAdded={select} />
+            ) : (
+              <div className="space-y-2 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+                <p className="text-sm text-zinc-600 dark:text-zinc-300">
+                  Split this sheet into exercises to write answers for each one.
+                </p>
+                <SplitInput sheet={s} slug={slug!} onClose={() => void sheet.refetch()} />
+              </div>
+            )
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <ExercisePicker exercises={exercises} current={current} worked={worked} onSelect={select} />
+                {practice && <AddProblem sheetId={s.id} onAdded={select} compact />}
+              </div>
+              <StatusBar exercise={current} slug={slug!} courseId={s.course_id} sheetId={s.id} practice={practice} />
               {s.book_id && <BookPanel exerciseId={current.id} slug={slug!} />}
               <ExerciseWork key={current.id} exercise={current} course={course} sheetId={s.id} slug={slug!} py={py} r={r} />
               <div className="flex justify-between border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800">
@@ -105,6 +132,17 @@ export function WorkspacePage() {
                 >
                   ← {index > 0 ? exercises[index - 1].label : ""}
                 </button>
+                {practice && (
+                  <DeleteProblem
+                    exercise={current}
+                    sheetId={s.id}
+                    hasWork={!!worked.get(current.id)}
+                    onDeleted={() => {
+                      const next = exercises[index - 1] ?? exercises[index + 1];
+                      if (next) select(next);
+                    }}
+                  />
+                )}
                 <button
                   disabled={index >= exercises.length - 1}
                   onClick={() => select(exercises[index + 1])}
@@ -184,7 +222,8 @@ const STATUS_BUTTONS: { label: string; status: Status; confidence?: Confidence; 
   { label: "Skip", status: "skipped", title: "Skip: won't count as behind" },
 ];
 
-function StatusBar({ exercise, slug, courseId, sheetId }: { exercise: Exercise; slug: string; courseId: number; sheetId: number }) {
+function StatusBar(props: { exercise: Exercise; slug: string; courseId: number | null; sheetId: number; practice: boolean }) {
+  const { exercise, slug, courseId, sheetId } = props;
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const set = async (patch: ExerciseUpdate) => {
@@ -195,6 +234,7 @@ function StatusBar({ exercise, slug, courseId, sheetId }: { exercise: Exercise; 
         queryClient.invalidateQueries({ queryKey: ["sheet", sheetId] }),
         queryClient.invalidateQueries({ queryKey: ["sheets", courseId] }),
         queryClient.invalidateQueries({ queryKey: ["progress", slug] }),
+        queryClient.invalidateQueries({ queryKey: ["practice-sets"] }),
       ]);
     } catch (e) {
       setError((e as Error).message);
@@ -205,8 +245,10 @@ function StatusBar({ exercise, slug, courseId, sheetId }: { exercise: Exercise; 
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1 text-sm text-zinc-500">Exercise {exercise.label}:</span>
-      {STATUS_BUTTONS.map((b) => (
+      <span className="mr-1 text-sm text-zinc-500">
+        {props.practice ? "Problem" : "Exercise"} {exercise.label}:
+      </span>
+      {STATUS_BUTTONS.filter((b) => !(props.practice && b.status === "skipped")).map((b) => (
         <button
           key={b.label}
           title={b.title}

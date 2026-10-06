@@ -47,12 +47,12 @@ def restore(backup: Backup) -> Path:
     data = settings.data_dir
     aside = data / f"before-restore-{datetime.now():%Y-%m-%d-%H%M%S}"
     aside.mkdir(parents=True)
-    for name in (*DB_FILES, "answers"):
+    for name in (*DB_FILES, "answers", "problems"):
         if (data / name).exists():
             shutil.move(data / name, aside / name)
     with zipfile.ZipFile(backup.path) as z:
         for member in z.namelist():
-            if member == "studybuddy.db" or member.startswith("answers/"):
+            if member == "studybuddy.db" or member.startswith(("answers/", "problems/")):
                 z.extract(member, data)
     mirror = backup_root() / "files" if backup_root() else None
     if mirror and mirror.is_dir():
