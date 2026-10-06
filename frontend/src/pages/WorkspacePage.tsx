@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 
 import { api, materialFileUrl, type Confidence, type Exercise, type ExerciseUpdate, type Material, type Status } from "../api";
+import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { inputClass } from "../components/Fields";
 import { PdfViewer } from "../components/PdfViewer";
 import { ErrorState, Loading } from "../components/States";
@@ -102,9 +103,13 @@ export function WorkspacePage() {
             <TestHeader test={s} course={course} slug={slug!} today={sem.data!.today} />
           ) : (
             <header className="space-y-1">
-              <Link to={`/s/${slug}/c/${course!.code}`} className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
-                ← {course!.code} · {course!.name}
-              </Link>
+              <Breadcrumbs
+                items={[
+                  { label: "Overview", to: `/s/${slug}` },
+                  { label: <CourseCrumb {...course!} />, to: `/s/${slug}/c/${course!.code}` },
+                  { label: s.title },
+                ]}
+              />
               <h1 className="text-xl font-semibold tracking-tight">{s.title}</h1>
               {week && <p className="text-xs text-zinc-500">{weekLabel(week)}</p>}
             </header>

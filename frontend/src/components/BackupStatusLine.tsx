@@ -1,4 +1,5 @@
-// "Backed up today 09:21 · iCloud Drive/StudyBuddy Backups", at the bottom of the dashboard.
+// "Backed up today 09:21 · iCloud Drive/StudyBuddy Backups", at the bottom of the sidebar (compact:
+// the folder only when you point at it).
 // Amber when backups have stopped working, so it doesn't go unnoticed.
 
 import { useQuery } from "@tanstack/react-query";
@@ -8,7 +9,7 @@ import { api } from "../api";
 const time = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
-export function BackupStatusLine() {
+export function BackupStatusLine({ compact = false }: { compact?: boolean }) {
   const { data: status } = useQuery({
     queryKey: ["backup-status"],
     queryFn: api.backupStatus,
@@ -21,8 +22,9 @@ export function BackupStatusLine() {
   const problem = status.stale || status.error;
 
   return (
-    <p className={`text-xs ${problem ? "text-amber-700 dark:text-amber-400" : "text-zinc-500"}`}>
-      {when ? `Backed up ${when}` : "Not backed up yet"} · {status.folder}
+    <p className={`text-xs ${problem ? "text-amber-700 dark:text-amber-400" : "text-zinc-500"}`} title={compact ? (status.folder ?? undefined) : undefined}>
+      {when ? `Backed up ${when}` : "Not backed up yet"}
+      {!compact && <> · {status.folder}</>}
       {status.error && <> · last attempt failed: {status.error}</>}
       {problem && (
         <>

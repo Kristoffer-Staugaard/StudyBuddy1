@@ -1,5 +1,31 @@
 @import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
 @plugin "@tailwindcss/typography";
+
+/* Dark only: <html class="dark">, so every dark: style always applies. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  /* The greys, tinted blue: page #0b0e13, surfaces #141922, lines #1e2632, text #e6edf3. */
+  --color-zinc-50: #f3f6f9;
+  --color-zinc-100: #e6edf3;
+  --color-zinc-200: #dbe4ee;
+  --color-zinc-300: #c3ccd6;
+  --color-zinc-400: #9fb0c0;
+  --color-zinc-500: #8696a7;
+  --color-zinc-600: #5c6b7c;
+  --color-zinc-700: #2b3545;
+  --color-zinc-800: #1e2632;
+  --color-zinc-900: #141922;
+  --color-zinc-950: #0b0e13;
+}
+
+html {
+  color-scheme: dark; /* form controls and scrollbars too */
+}
 
 body {
   @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;

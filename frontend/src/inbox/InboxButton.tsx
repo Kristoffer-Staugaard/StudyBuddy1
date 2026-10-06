@@ -11,7 +11,7 @@ import { useToast } from "../components/Toast";
 import { formatSize } from "../labels";
 import { useUpload } from "../upload/UploadProvider";
 
-export function InboxButton({ slug }: { slug: string }) {
+export function InboxButton({ slug, variant = "bar" }: { slug: string; variant?: "bar" | "sidebar" }) {
   const { data: inbox } = useQuery({
     queryKey: ["inbox", slug],
     queryFn: () => api.inbox(slug),
@@ -51,16 +51,27 @@ export function InboxButton({ slug }: { slug: string }) {
 
   if (!inbox || inbox.folder === null) return null;
 
+  const sidebar = variant === "sidebar";
   return (
-    // The panel hangs under the button; on phones under the whole nav row (see Layout), so it fits.
+    // In the sidebar the panel opens beside it; on phones (the drawer) over the page instead.
     <div ref={wrapper} className="sm:relative">
       <button
         onClick={() => setOpen(!open)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
+        className={
+          sidebar
+            ? `flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm ${open ? "bg-[#1a2230] text-white" : "text-zinc-400 hover:text-white"}`
+            : "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
+        }
       >
-        Inbox
+        {sidebar && (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 13l3-8h10l3 8v6H4z" />
+            <path d="M4 13h5l1 2h4l1-2h5" />
+          </svg>
+        )}
+        <span className={sidebar ? "flex-1 text-left" : ""}>Inbox</span>
         {count > 0 && (
           <span className="rounded-full bg-sky-600 px-1.5 text-xs leading-5 font-semibold text-white tabular-nums">
             {count}
@@ -73,7 +84,11 @@ export function InboxButton({ slug }: { slug: string }) {
         <div
           role="dialog"
           aria-label="Inbox"
-          className="absolute top-full right-0 z-30 mt-2 w-[min(24rem,calc(100vw-2rem))] sm:right-auto sm:left-0 overflow-hidden rounded-xl border border-zinc-200 bg-white text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
+          className={`${
+            sidebar
+              ? "fixed top-16 right-3 left-3 sm:absolute sm:top-0 sm:right-auto sm:left-full sm:ml-3 sm:w-96"
+              : "absolute top-full right-0 mt-2 w-[min(24rem,calc(100vw-2rem))] sm:right-auto sm:left-0"
+          } z-50 overflow-hidden rounded-xl border border-zinc-200 bg-white text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900`}
         >
           <header className="border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
             <h2 className="font-semibold">Inbox</h2>

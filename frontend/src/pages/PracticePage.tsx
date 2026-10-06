@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from "react-router";
 
 import { api, type Course, type PracticeSet } from "../api";
 import { CourseSelect, inputClass } from "../components/Fields";
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 
 const made = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -31,6 +32,7 @@ export function PracticePage() {
 
   return (
     <div className="space-y-6">
+      <Breadcrumbs items={[{ label: "Overview", to: `/s/${slug}` }, { label: "Practice" }]} />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Practice</h1>

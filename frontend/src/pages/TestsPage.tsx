@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useParams } from "react-router";
 
 import { api } from "../api";
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 import { NewSheetDialog } from "../progress/NewSheetDialog";
 import { progressQuery } from "../progress/sheetLogic";
@@ -28,6 +29,7 @@ export function TestsPage() {
 
   return (
     <div className="space-y-6">
+      <Breadcrumbs items={[{ label: "Overview", to: `/s/${slug}` }, { label: "Tests" }]} />
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Tests</h1>

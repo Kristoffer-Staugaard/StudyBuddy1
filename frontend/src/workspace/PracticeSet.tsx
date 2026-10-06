@@ -3,9 +3,10 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 
 import { api, type Course, type Exercise, type Sheet } from "../api";
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { useConfirm } from "../components/Confirm";
 import { CourseSelect, inputClass } from "../components/Fields";
 
@@ -44,9 +45,7 @@ export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; 
 
   return (
     <header className="space-y-1">
-      <Link to={`/s/${slug}/practice`} className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
-        ← Practice
-      </Link>
+      <Breadcrumbs items={[{ label: "Overview", to: `/s/${slug}` }, { label: "Practice", to: `/s/${slug}/practice` }, { label: set.title }]} />
       {editing ? (
         <form
           className="grid gap-2 rounded-lg bg-zinc-100 p-3 sm:grid-cols-[1.5fr_1fr_auto] dark:bg-zinc-900"

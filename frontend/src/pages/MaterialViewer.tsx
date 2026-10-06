@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { api, materialFileUrl } from "../api";
 import { PdfViewer } from "../components/PdfViewer";
+import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 import { KIND_BADGE, KIND_LABEL, weekHeading } from "../labels";
 
@@ -23,17 +24,13 @@ export function MaterialViewer() {
   return (
     <div className="space-y-5">
       <div className="space-y-2">
-        {/* Back to its course (where you usually come from), or to the library. */}
-        <div className="flex flex-wrap gap-x-4 text-sm text-zinc-500">
-          {course && (
-            <Link to={`/s/${slug}/c/${course.code}`} className="hover:text-zinc-900 dark:hover:text-white">
-              ← {course.code} · {course.name}
-            </Link>
-          )}
-          <Link to={`/s/${slug}/library`} className="hover:text-zinc-900 dark:hover:text-white">
-            {course ? "Library" : "← Library"}
-          </Link>
-        </div>
+        <Breadcrumbs
+          items={[
+            { label: "Overview", to: `/s/${slug}` },
+            course ? { label: <CourseCrumb {...course} />, to: `/s/${slug}/c/${course.code}` } : { label: "Library", to: `/s/${slug}/library` },
+            { label: material.title },
+          ]}
+        />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <h1 className="text-xl font-semibold tracking-tight">{material.title}</h1>
           {material.sheet_id && (

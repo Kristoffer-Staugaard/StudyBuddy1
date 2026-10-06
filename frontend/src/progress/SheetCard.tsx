@@ -42,13 +42,10 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
     <article className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          {sheet.material_id ? (
-            <Link to={`/s/${slug}/m/${sheet.material_id}`} className="font-medium hover:underline">
-              {sheet.title}
-            </Link>
-          ) : (
-            <span className="font-medium">{sheet.title}</span>
-          )}
+          {/* Opens the sheet to work on it (the PDF alone is the "PDF" link). */}
+          <Link to={`/s/${slug}/w/${sheet.id}`} className="font-medium hover:underline">
+            {sheet.title}
+          </Link>
           <p className="mt-0.5 text-xs text-zinc-500">
             {graded && sheet.due_at ? (
               <>
@@ -62,6 +59,11 @@ export function SheetCard({ sheet, slug, week, today }: Props) {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {sheet.material_id && (
+            <Link to={`/s/${slug}/m/${sheet.material_id}`} className="px-1 text-xs text-zinc-500 hover:text-white">
+              PDF
+            </Link>
+          )}
           <Link
             to={`/s/${slug}/w/${sheet.id}`}
             className="rounded-md border border-zinc-300 px-2 py-0.5 text-xs text-zinc-600 hover:border-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:text-white"

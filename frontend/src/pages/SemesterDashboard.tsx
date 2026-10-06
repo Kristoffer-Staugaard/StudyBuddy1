@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { api, type Phase, type Progress, type SemesterDetail } from "../api";
-import { BackupStatusLine } from "../components/BackupStatusLine";
 import { CourseCard } from "../components/CourseCard";
 import { ErrorState, Loading } from "../components/States";
 import { ThisWeek } from "../components/ThisWeek";
@@ -86,7 +85,6 @@ export function SemesterDashboard() {
         {progress && <DeadlineList deadlines={progress.deadlines} courses={sem.courses} slug={sem.slug} today={progress.today} />}
       </section>
 
-      <BackupStatusLine />
 
       {addingDeadline && <NewSheetDialog sem={sem} kind="graded" onClose={() => setAddingDeadline(false)} />}
     </div>

@@ -3,9 +3,10 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 
 import { api, type AiPolicy, type Course, type Sheet, type SheetUpdate } from "../api";
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
 import { formatDue, toLocalInput } from "../progress/dueDates";
@@ -46,9 +47,7 @@ export function TestHeader({ test, course, slug, today }: { test: Sheet; course:
 
   return (
     <header className="space-y-2">
-      <Link to={`/s/${slug}/tests`} className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
-        ← Tests
-      </Link>
+      <Breadcrumbs items={[{ label: "Overview", to: `/s/${slug}` }, { label: "Tests", to: `/s/${slug}/tests` }, { label: test.title }]} />
       {editing ? (
         <EditTest test={test} onCancel={() => setEditing(false)} onSave={async (patch) => (await update(patch)) && setEditing(false)} />
       ) : (

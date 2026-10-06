@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
 import { api, type Sheet, type SheetKind } from "../api";
+import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 import { NextClass } from "../components/ThisWeek";
 import { STATE_STYLE, stateLabel } from "../labels";
@@ -50,9 +51,7 @@ export function CoursePage() {
   return (
     <div className="space-y-8">
       <header className="space-y-3">
-        <Link to={`/s/${sem.slug}`} className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
-          ← Dashboard
-        </Link>
+        <Breadcrumbs items={[{ label: "Overview", to: `/s/${sem.slug}` }, { label: <CourseCrumb {...course} /> }]} />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="font-mono text-xs font-semibold" style={{ color: course.color }}>

@@ -6,6 +6,7 @@ import { api, type Course, type Material, type MaterialKind, type MaterialUpdate
 import { CourseSelect, inputClass, KindSelect, WeekSelect } from "../components/Fields";
 import { SearchResults } from "../components/SearchResults";
 import { useConfirm } from "../components/Confirm";
+import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 import { useToast } from "../components/Toast";
 import { KIND_BADGE, KIND_LABEL, weekHeading } from "../labels";
@@ -60,6 +61,7 @@ export function Library() {
 
   return (
     <div className="space-y-6">
+      <Breadcrumbs items={[{ label: "Overview", to: `/s/${slug}` }, { label: "Library" }]} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight">Library</h1>
         <button

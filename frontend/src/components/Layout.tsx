@@ -1,9 +1,9 @@
-import { Link, NavLink, Outlet, ScrollRestoration, useMatch } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, Outlet, ScrollRestoration, useLocation, useMatch } from "react-router";
 
-import { InboxButton } from "../inbox/InboxButton";
-import { UploadProvider, useUpload } from "../upload/UploadProvider";
+import { UploadProvider } from "../upload/UploadProvider";
 import { ConfirmProvider } from "./Confirm";
-import { SemesterSwitcher } from "./SemesterSwitcher";
+import { Rail, Sidebar } from "./Sidebar";
 import { ToastProvider } from "./Toast";
 
 export function Layout() {
@@ -11,10 +11,7 @@ export function Layout() {
     <ToastProvider>
       <ConfirmProvider>
         <UploadProvider>
-          <div className="min-h-screen">
-            <Header />
-            <Main />
-          </div>
+          <Shell />
           <ScrollRestoration />
         </UploadProvider>
       </ConfirmProvider>
@@ -22,64 +19,76 @@ export function Layout() {
   );
 }
 
-function Main() {
-  // The workspace uses the full width for its side-by-side panes.
-  const wide = useMatch("/s/:slug/w/*");
+// Wide screens: the sidebar on the left (a slim rail while working on an exercise).
+// Phones: a top bar whose menu button opens the same sidebar as a drawer.
+function Shell() {
+  const slug = useMatch("/s/:slug/*")?.params.slug;
+  const workspace = !!useMatch("/s/:slug/w/*");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => setMenuOpen(false), [pathname]); // a link in the drawer was followed
+
   return (
-    <main className={wide ? "px-4 py-4" : "mx-auto max-w-5xl px-4 py-8"}>
-      <Outlet />
-    </main>
+    <div className="min-h-screen lg:flex">
+      <header className="sticky top-0 z-20 flex items-center gap-1 border-b border-zinc-800 bg-[#0f131a] px-1.5 py-1 lg:hidden">
+        {slug && (
+          <button
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={menuOpen}
+            className="flex size-11 items-center justify-center rounded-lg text-zinc-100 hover:bg-zinc-800"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+        )}
+        <Link to="/" className="px-2 font-semibold tracking-tight">
+          StudyBuddy
+        </Link>
+      </header>
+
+      {slug && (
+        <aside
+          aria-label="Navigation"
+          className={`sticky top-0 hidden h-screen shrink-0 overflow-y-auto border-r border-zinc-800 bg-[#0f131a] lg:block ${workspace ? "w-[60px]" : "w-64"}`}
+        >
+          {workspace ? <Rail slug={slug} /> : <Sidebar slug={slug} />}
+        </aside>
+      )}
+      {slug && menuOpen && <Drawer slug={slug} onClose={() => setMenuOpen(false)} />}
+
+      <main className="min-w-0 flex-1">
+        <div className={workspace ? "px-4 py-4" : "mx-auto max-w-6xl px-4 py-6 lg:px-8 lg:py-7"}>
+          <Outlet />
+        </div>
+      </main>
+    </div>
   );
 }
 
-function Header() {
-  const slug = useMatch("/s/:slug/*")?.params.slug;
-  const { enabled, pickFiles } = useUpload();
-  const navClass = ({ isActive }: { isActive: boolean }) =>
-    `rounded-md px-2.5 py-1 text-sm ${
-      isActive
-        ? "bg-zinc-100 font-medium text-zinc-900 dark:bg-zinc-800 dark:text-white"
-        : "text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
-    }`;
-
+function Drawer({ slug, onClose }: { slug: string; onClose: () => void }) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
-    <header className="relative z-20 border-b border-zinc-200 bg-white/80 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/80">
-      {/* Phone: logo + semester on top, nav below. Wider: one row. */}
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <Link to="/" className="order-1 flex shrink-0 items-center gap-2 font-semibold tracking-tight">
-          <span aria-hidden>📚</span> StudyBuddy
-        </Link>
-        {slug && (
-          <nav className="relative order-3 flex w-full items-center gap-1 sm:order-2 sm:w-auto">
-            <NavLink to={`/s/${slug}`} end className={navClass}>
-              Dashboard
-            </NavLink>
-            <NavLink to={`/s/${slug}/library`} className={navClass}>
-              Library
-            </NavLink>
-            <NavLink to={`/s/${slug}/tests`} className={navClass}>
-              Tests
-            </NavLink>
-            <NavLink to={`/s/${slug}/practice`} className={navClass}>
-              Practice
-            </NavLink>
-            <div className="ml-auto flex items-center gap-1 sm:ml-2">
-              <InboxButton slug={slug} />
-              {enabled && (
-                <button
-                  onClick={pickFiles}
-                  className="rounded-md bg-zinc-900 px-2.5 py-1 text-sm font-medium text-white dark:bg-white dark:text-zinc-900"
-                >
-                  Upload
-                </button>
-              )}
-            </div>
-          </nav>
-        )}
-        <div className="order-2 ml-auto min-w-0 sm:order-3">
-          <SemesterSwitcher />
-        </div>
+    <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+      <button aria-label="Close menu" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-black/60" />
+      <div className="absolute inset-y-0 left-0 w-[19rem] max-w-[85vw] overflow-y-auto border-r border-zinc-800 bg-[#0f131a]">
+        <button
+          ref={close}
+          onClick={onClose}
+          aria-label="Close menu"
+          className="absolute top-2.5 right-2 flex size-11 items-center justify-center rounded-lg text-2xl text-zinc-400 hover:bg-zinc-800"
+        >
+          ×
+        </button>
+        <Sidebar slug={slug} />
       </div>
-    </header>
+    </div>
   );
 }
