@@ -115,6 +115,7 @@ export function TopicPage() {
             {t.failed > 0 && <span className="text-rose-300"> · {t.failed} failed a check</span>}
             {t.to_approve > 0 && <span className="text-blue-300"> · {t.to_approve} new to approve</span>}
           </span>
+          {t.to_approve > 1 && <ApproveAll topic={t} />}
           {t.exercises.length > 0 && (
             <span className="flex flex-wrap items-center gap-1">
               Your exercises on this{t.exercises_total > 0 && t.exercises_done === t.exercises_total ? ", all done" : ""}:
@@ -176,6 +177,31 @@ export function TopicPage() {
       </div>
       )}
     </div>
+  );
+}
+
+/** Approving every checked block at once, after reading the topic through. */
+function ApproveAll({ topic }: { topic: TopicDetail }) {
+  const refresh = useNotesRefresh();
+  const confirm = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+  const approve = async () => {
+    const question = `Approve all ${topic.to_approve} checked blocks in “${topic.title}”? Approve what you’ve read: approved rows go on your printed cheat sheet.`;
+    if (!(await confirm(question, { action: `Approve ${topic.to_approve}` }))) return;
+    try {
+      await api.approveCheckedNotes(topic.id);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  return (
+    <>
+      <button onClick={() => void approve()} className="rounded-md bg-zinc-100 px-2.5 py-0.5 text-[13px] font-medium text-zinc-950 hover:bg-white">
+        Approve all {topic.to_approve}
+      </button>
+      {error && <span className="text-[13px] text-rose-300">{error}</span>}
+    </>
   );
 }
 

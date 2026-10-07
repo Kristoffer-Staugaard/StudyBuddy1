@@ -124,3 +124,38 @@ async def test_searching_a_courses_notes(api):
     assert len(api.get(f"/api/courses/{course_id(api)}/notes/search", params={"q": "equivalences"}).json()) == 3  # the topic's title
     assert api.get(f"/api/courses/{course_id(api)}/notes/search", params={"q": "e"}).json() == []  # too short
 
+
+async def test_approving_all_checked_blocks_of_a_topic(api):
+    topic_id, ids, _ = await setup_topic(api)  # one checked, one failed, one waiting
+    t = api.post(f"/api/topics/{topic_id}/approve-checked").json()
+    assert t["to_approve"] == 0 and (t["failed"], t["waiting"]) == (1, 1)
+    assert [b["approved"] for b in t["note_blocks"]] == [True, False, False]
+
+
+def test_exercises_numbered_by_chapter_find_their_section_in_the_book(tmp_path, monkeypatch):
+    """OpenIntro numbers exercises by chapter (3.24): the section is the page's running header."""
+    import pymupdf
+
+    from studybuddy import book_exercises, notes
+    from studybuddy.config import settings
+    from studybuddy.models import Exercise, Material, Sheet
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+
+    doc = pymupdf.open()
+    for header, body in [("3.1. DEFINING PROBABILITY", "3.1 First"), ("3", "3.2 Second"), ("3.2. CONDITIONAL PROBABILITY", "Exercises")]:
+        page = doc.new_page()
+        page.insert_text((72, 60), header)
+        page.insert_text((72, 120), body)
+    doc.save(tmp_path / "book.pdf")
+    sheet = Sheet(book=Material(file_path="book.pdf"))  # relative to the data folder
+    monkeypatch.setattr(book_exercises, "locate", lambda e: e.book_ref)  # where it is in the book: given below
+
+    def section(label, page):
+        return notes.exercise_section(Exercise(label=label, sheet=sheet, book_ref={"found": True, "page": page}))
+
+    assert section("3.1", 1) == "3.1"
+    assert section("3.2", 2) == "3.1"  # a page without a header: the section before it
+    assert section("3.3", 3) == "3.2"
+    assert section("1.3.7ab", 1) == "1.3" and section("C2", 1) is None  # in the label / not a book exercise
+    assert notes.in_sections("3.2", ["3"]) and notes.in_sections("3.2", ["3.2"]) and not notes.in_sections("3.2", ["3.1"])

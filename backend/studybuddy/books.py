@@ -52,6 +52,29 @@ def find_section(doc: pymupdf.Document, number: str) -> Section | None:
     return None
 
 
+# OpenIntro's running header on odd pages: "3.2. CONDITIONAL PROBABILITY"
+_RUNNING_HEADER = re.compile(r"^(\d+\.\d+)\.\s+[A-Z][A-Z0-9 ,'’:&()\-–]+$")
+
+
+def section_at_page(doc: pymupdf.Document, page: int) -> str | None:
+    """The numbered section a page (1-based) belongs to. From the TOC when it lists sections
+    (Rosen, Nicholson); else from the latest running header like "3.2. CONDITIONAL PROBABILITY"
+    at the top of a page at or before it (OpenIntro, whose TOC has chapters only)."""
+    if has_sections(doc):
+        current = None
+        for _, title, p in doc.get_toc():
+            m = _SECTION.match(title.strip())
+            if m and 0 < p <= page:
+                current = m[1]
+        return current
+    for p in range(min(page, doc.page_count), 0, -1):
+        top = [line.strip() for line in doc[p - 1].get_text().splitlines()[:4] if line.strip()]
+        for line in top:
+            if m := _RUNNING_HEADER.match(line):
+                return m[1]
+    return None
+
+
 def _item(section: str, n: int) -> re.Pattern[str]:
     # A line starting with "7." / "∗7." / "∗∗7.", or "Exercise 1.1.7"
     return re.compile(rf"(?m)^\s*(?P<star>[∗*]{{0,2}})\s*{n}\.\s|Exercise\s+{re.escape(section)}\.{n}\b")

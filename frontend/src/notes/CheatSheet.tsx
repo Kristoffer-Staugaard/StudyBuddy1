@@ -70,7 +70,7 @@ export function CheatSheetTable(props: { rows: NoteBlock[]; slug: string; approv
           <table className="w-full table-fixed border-collapse text-sm">
             <colgroup>
               <col className="w-36" />
-              <col className="w-[36%]" />
+              <col className="w-[40%]" />
               <col />
               <col className="no-print w-44" />
             </colgroup>

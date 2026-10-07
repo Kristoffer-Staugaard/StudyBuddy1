@@ -679,6 +679,7 @@ def get_topic(topic_id: int) -> str:
         lines = [f"Topic {t.id} “{t.title}” ({t.course.code}) · sections: {', '.join(t.sections) or 'none'}"]
         lines.append(f"Summary: {t.summary or '(none)'}" + (" (edited by the user: leave it)" if t.edited_by_user else ""))
         exercises = notes.topic_exercises(db, t)
+        db.commit()  # keep the sections looked up in the book
         if exercises:
             lines.append("Exercises on it: " + ", ".join(f"{e.label} (exercise {e.id}, {_status(e.status, e.confidence)})" for e in exercises))
         for b in t.blocks:

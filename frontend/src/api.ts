@@ -565,6 +565,7 @@ export const api = {
   deleteTopic: (id: number) => request<void>(`/topics/${id}`, { method: "DELETE" }),
   addNoteBlock: (topicId: number, block: NoteBlockInput) => request<NoteBlock>(`/topics/${topicId}/blocks`, json("POST", block)),
   updateNoteBlock: (id: number, patch: Partial<NoteBlockInput>) => request<NoteBlock>(`/note-blocks/${id}`, json("PATCH", patch)),
+  approveCheckedNotes: (topicId: number) => request<TopicDetail>(`/topics/${topicId}/approve-checked`, { method: "POST" }),
   approveNoteBlock: (id: number) => request<NoteBlock>(`/note-blocks/${id}/approve`, { method: "POST" }),
   unapproveNoteBlock: (id: number) => request<NoteBlock>(`/note-blocks/${id}/approve`, { method: "DELETE" }),
   deleteNoteBlock: (id: number) => request<void>(`/note-blocks/${id}`, { method: "DELETE" }),

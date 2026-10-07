@@ -18,7 +18,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from studybuddy import truth_table
+import pymupdf
+
+from studybuddy import book_exercises, books, storage, truth_table
 from studybuddy.common import get_or_404
 from studybuddy.db import get_session
 from studybuddy.models import GRADED_KINDS, Course, Exercise, LectureNotes, Material, NoteBlock, Sheet, Topic
@@ -297,21 +299,49 @@ def finish_lecture(db: Session, material: Material, summary: str) -> None:
     db.add(row)
 
 
-def _in_section(label: str, section: str) -> bool:
-    """ "1.3.7ab" is in section "1.3"; "3.24" (OpenIntro) in chapter "3"; "C2" in none."""
-    parts = label.split()[0].split(".")
-    wanted = section.split(".")
-    return len(parts) > len(wanted) and parts[: len(wanted)] == wanted
+def exercise_section(exercise: Exercise) -> str | None:
+    """The textbook section an exercise is from. In its label when the label has it ("1.3.7ab" is
+    in 1.3, Rosen and Nicholson); for books that number exercises by chapter ("3.24", OpenIntro),
+    the section of the page it's on, looked up once and kept with its place in the book (the
+    caller commits). None for labels that aren't book exercises ("C2")."""
+    parts = exercise.label.split()[0].split(".") if exercise.label.strip() else []
+    if len(parts) >= 3 and parts[0].isdigit() and parts[1].isdigit():
+        return f"{parts[0]}.{parts[1]}"
+    if len(parts) != 2 or not parts[0].isdigit():
+        return None
+    chapter = parts[0]
+    if exercise.sheet.book is None:
+        return chapter
+    ref = book_exercises.locate(exercise)
+    if not ref.get("found"):
+        return chapter
+    if "section" not in ref:
+        with pymupdf.open(storage.absolute(exercise.sheet.book.file_path)) as doc:
+            section = books.section_at_page(doc, ref["page"])
+        exercise.book_ref = {**ref, "section": section if section and section.split(".")[0] == chapter else chapter}
+    return exercise.book_ref["section"]
 
 
-def topic_exercises(db: Session, topic: Topic) -> list[Exercise]:
-    """The course's exercises on the topic's textbook sections, plus any its blocks name."""
-    named = {i for b in topic.blocks for i in b.exercise_ids}
+def in_sections(section: str | None, sections: list[str]) -> bool:
+    """Section "3.2" is in a topic on ["3.2"] or on all of chapter ["3"]."""
+    return section is not None and any(section == s or section.startswith(s + ".") for s in sections)
+
+
+def course_exercises(db: Session, course_id: int) -> list[tuple[Exercise, str | None]]:
+    """The course's exercises on its sheets and hand-ins, each with its textbook section."""
     exercises = db.scalars(
-        select(Exercise).join(Sheet).where(Sheet.course_id == topic.course_id, Sheet.kind.in_(("exercise", "graded")))
+        select(Exercise).join(Sheet).where(Sheet.course_id == course_id, Sheet.kind.in_(("exercise", "graded")))
         .order_by(Sheet.week_start, Sheet.id, Exercise.sort)
     ).all()
-    return [e for e in exercises if e.id in named or any(_in_section(e.label, s) for s in topic.sections)]
+    return [(e, exercise_section(e)) for e in exercises]
+
+
+def topic_exercises(db: Session, topic: Topic, exercises: list[tuple[Exercise, str | None]] | None = None) -> list[Exercise]:
+    """The course's exercises on the topic's textbook sections, plus any its blocks name. Pass
+    `exercises` (course_exercises) when doing this for many topics."""
+    named = {i for b in topic.blocks for i in b.exercise_ids}
+    exercises = exercises if exercises is not None else course_exercises(db, topic.course_id)
+    return [e for e, section in exercises if e.id in named or in_sections(section, topic.sections)]
 
 
 # --- The web app: reading notes, approving, your own notes --------------------------------------
@@ -380,7 +410,9 @@ def course_notes(course_id: int, today: date | None = None, db: Session = Depend
     topics = db.scalars(
         select(Topic).options(selectinload(Topic.blocks)).where(Topic.course_id == course.id).order_by(Topic.sort)
     ).all()
-    summaries = [TopicSummaryOut(**_summary(db, t, topic_exercises(db, t))) for t in topics]
+    exercises = course_exercises(db, course.id)
+    summaries = [TopicSummaryOut(**_summary(db, t, topic_exercises(db, t, exercises))) for t in topics]
+    db.commit()  # keep the sections looked up in the book
 
     # The lecture list: what each lecture added (and which topics it started), newest first.
     first_lecture = {t.id: min(t.blocks, key=lambda b: (b.created_at, b.sort)).from_material_id for t in topics if t.blocks}
@@ -416,12 +448,6 @@ def course_cheat_sheet(course_id: int, db: Session = Depends(get_session)):
     ]
 
 
-def _label_section(label: str) -> str | None:
-    """ "1.3.7ab" → "1.3"; "3.24" → "3"; "C2" → None"""
-    parts = label.split()[0].split(".")
-    return ".".join(parts[:-1]) if len(parts) > 1 and parts[0].isdigit() else None
-
-
 @router.get("/exercises/{exercise_id}/notes", response_model=ExerciseNotesOut)
 def exercise_notes(exercise_id: int, db: Session = Depends(get_session)):
     """The topics an exercise is about, for the Notes tab beside it: those on its textbook
@@ -429,7 +455,8 @@ def exercise_notes(exercise_id: int, db: Session = Depends(get_session)):
     tutor may not help with: the notes are written by the tutor."""
     exercise = get_or_404(db, Exercise, exercise_id)
     sheet = exercise.sheet
-    own_section = _label_section(exercise.label)
+    own_section = exercise_section(exercise)
+    db.commit()  # keep the section looked up in the book
     if sheet.course_id is None:
         return ExerciseNotesOut(match="none", section=own_section, topics=[], course_has_notes=False)
     if sheet.kind in GRADED_KINDS and sheet.ai_policy == "no_ai":
@@ -441,13 +468,9 @@ def exercise_notes(exercise_id: int, db: Session = Depends(get_session)):
     def out(ts: list[Topic]) -> list[TopicNotesOut]:
         return [TopicNotesOut(id=t.id, title=t.title, sections=t.sections, note_blocks=[block_out(db, b) for b in t.blocks]) for t in ts]
 
-    by_section = [
-        t for t in topics
-        if any(exercise.id in b.exercise_ids for b in t.blocks) or any(_in_section(exercise.label, sec) for sec in t.sections)
-    ]
+    by_section = [t for t in topics if any(exercise.id in b.exercise_ids for b in t.blocks) or in_sections(own_section, t.sections)]
     if by_section:
-        matched = next((sec for t in by_section for sec in t.sections if _in_section(exercise.label, sec)), own_section)
-        return ExerciseNotesOut(match="section", section=matched, topics=out(by_section), course_has_notes=True)
+        return ExerciseNotesOut(match="section", section=own_section, topics=out(by_section), course_has_notes=True)
     by_week = [t for t in topics if any(b.from_material and b.from_material.week_start == sheet.week_start for b in t.blocks)]
     if by_week:
         return ExerciseNotesOut(match="week", section=own_section, topics=out(by_week), course_has_notes=True)
@@ -480,6 +503,7 @@ def search_notes(course_id: int, q: str, db: Session = Depends(get_session)):
 def get_topic(topic_id: int, db: Session = Depends(get_session)):
     topic = _topic(db, topic_id)
     exercises = topic_exercises(db, topic)
+    db.commit()  # keep the sections looked up in the book
     return TopicOut(
         **_summary(db, topic, exercises), course_id=topic.course_id, edited_by_user=topic.edited_by_user,
         exercises=[NoteExerciseOut(id=e.id, label=e.label, sheet_id=e.sheet_id, status=e.status, confidence=e.confidence, optional=e.optional) for e in exercises],
@@ -556,6 +580,19 @@ def approve_block(block_id: int, db: Session = Depends(get_session)):
     block.approved_at = block.approved_at or _now()
     db.commit()
     return block_out(db, block)
+
+
+@router.post("/topics/{topic_id}/approve-checked", response_model=TopicOut)
+def approve_checked(topic_id: int, db: Session = Depends(get_session)):
+    """Approve every checked block of a topic you haven't approved yet, once you've read them.
+    Blocks waiting for a check, or that failed one, stay as they are."""
+    topic = _topic(db, topic_id)
+    now = _now()
+    for b in topic.blocks:
+        if _tutor_open(b) and b.check_status == "checked" and b.truth_table != "wrong" and b.approved_at is None:
+            b.approved_at = now
+    db.commit()
+    return get_topic(topic.id, db)
 
 
 @router.delete("/note-blocks/{block_id}/approve", response_model=NoteBlockOut)
