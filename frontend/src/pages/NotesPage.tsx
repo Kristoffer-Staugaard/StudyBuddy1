@@ -3,12 +3,13 @@
 // approvals), and which lectures have no notes yet.
 
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { api, type Course, type CourseNotes, type SemesterDetail } from "../api";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
+import { MathRule } from "../notes/Math";
 import { lectureLabel, topicMeta, topicNeeds } from "../notes/noteLabels";
 
 export function NotesPage() {
@@ -63,8 +64,8 @@ export function NotesPage() {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Find a topic"
-            aria-label="Find a topic"
+            placeholder="Search your notes, e.g. “De Morgan” or “contrapositive”"
+            aria-label="Search your notes"
             className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-zinc-500"
           />
         </label>
@@ -77,8 +78,11 @@ export function NotesPage() {
 
 function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; course: Course; notes: CourseNotes; search: string }) {
   const [allLectures, setAllLectures] = useState(false);
+  const q = useDebounced(search, 250);
+  const hits = useQuery({ queryKey: ["notes-search", course.id, q], queryFn: () => api.searchNotes(course.id, q), enabled: q.length >= 2 });
   const missing = notes.lectures.filter((l) => !l.done);
-  const topics = notes.topics.filter((t) => !search || `${t.title} ${t.summary}`.toLowerCase().includes(search));
+  const withHits = new Set((q.length >= 2 ? (hits.data ?? []) : []).map((h) => h.topic_id));
+  const topics = notes.topics.filter((t) => !search || withHits.has(t.id) || `${t.title} ${t.summary}`.toLowerCase().includes(search));
 
   return (
     <>
@@ -97,6 +101,32 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
 
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-2.5">
+          {q.length >= 2 && hits.data && (
+            <section className="flex flex-col gap-2" aria-label="In your notes">
+              <h2 className="mt-1 text-xs font-semibold tracking-[0.06em] text-zinc-500 uppercase">
+                In your notes <span className="font-normal tracking-normal normal-case">· {hits.data.length === 30 ? "first 30" : hits.data.length} for “{q}”</span>
+              </h2>
+              {hits.data.length === 0 && <p className="text-sm text-zinc-400">Nothing in the {course.code} notes mentions “{q}”.</p>}
+              {hits.data.map((h) => (
+                <Link
+                  key={h.block.id}
+                  to={`/s/${sem.slug}/notes/${h.topic_id}${h.block.kind === "cheat" ? "?view=cheat" : ""}#block-${h.block.id}`}
+                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-[10px] border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 hover:border-zinc-600 hover:no-underline"
+                >
+                  <span className="font-medium">{h.block.heading}</span>
+                  {h.block.kind === "cheat" && (
+                    <span className="text-sm">
+                      <MathRule latex={h.block.rule_md} />
+                    </span>
+                  )}
+                  <span className="ml-auto text-[13px] text-zinc-400">
+                    {h.topic_title}
+                    {h.block.kind === "cheat" ? " · cheat sheet" : ""}
+                  </span>
+                </Link>
+              ))}
+            </section>
+          )}
           <h2 className="mt-1 text-xs font-semibold tracking-[0.06em] text-zinc-500 uppercase">
             Topics <span className="font-normal tracking-normal normal-case">· in the order they came up</span>
           </h2>
@@ -204,6 +234,15 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
       </div>
     </>
   );
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return debounced;
 }
 
 /** "Lecture 9 has no notes yet." · "Lectures 8 and 9 …" · "10 lectures have no notes yet, from Lecture 1 to Lecture 9." */

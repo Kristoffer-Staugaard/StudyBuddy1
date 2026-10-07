@@ -2,8 +2,9 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 
-import { api, materialFileUrl, type Confidence, type Exercise, type ExerciseUpdate, type Material, type Status } from "../api";
+import { api, materialFileUrl, type Confidence, type Course, type Exercise, type ExerciseUpdate, type Material, type Status } from "../api";
 import { ScrollRow } from "../components/ScrollRow";
+import { ExerciseNotes } from "../notes/ExerciseNotes";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { inputClass } from "../components/Fields";
 import { PdfViewer } from "../components/PdfViewer";
@@ -119,6 +120,7 @@ export function WorkspacePage() {
               weekStart={s.week_start}
               exercise={current}
               exerciseFromBook={!!book.data?.applies}
+              course={course}
             />
           )}
         </section>
@@ -191,16 +193,18 @@ function SheetSide(props: {
   weekStart: string;
   exercise: Exercise | undefined;
   exerciseFromBook: boolean;
+  course: Course | null;
 }) {
-  const { sheetMaterialId, exercise, exerciseFromBook } = props;
-  // "book" or a PDF's id; null = the default (the book when the exercise is from it, else the sheet).
-  const [choice, setChoice] = useState<"book" | number | null>(null);
+  const { sheetMaterialId, exercise, exerciseFromBook, course } = props;
+  // "book", "notes" or a PDF's id; null = the default (the book when the exercise is from it, else the sheet).
+  const [choice, setChoice] = useState<"book" | "notes" | number | null>(null);
+  const showNotes = choice === "notes" && !!course && !!exercise;
   const others = [
     ...props.materials.filter((m) => m.id !== sheetMaterialId && m.week_start === props.weekStart),
     ...props.materials.filter((m) => m.id !== sheetMaterialId && m.week_start !== props.weekStart),
   ];
   const pdf = typeof choice === "number" ? choice : (sheetMaterialId ?? others[0]?.id ?? null);
-  const showBook = exerciseFromBook && exercise && (choice === "book" || choice === null);
+  const showBook = !showNotes && exerciseFromBook && exercise && (choice === "book" || choice === null);
   const tab = (active: boolean) =>
     `rounded-md px-2.5 py-1 text-sm ${active ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"}`;
 
@@ -213,8 +217,18 @@ function SheetSide(props: {
               Exercise {exercise.label}
             </button>
           )}
+          {course && exercise && (
+            <button role="tab" aria-selected={showNotes} onClick={() => setChoice("notes")} className={tab(showNotes)}>
+              Notes
+            </button>
+          )}
           {sheetMaterialId && (
-            <button role="tab" aria-selected={!showBook && pdf === sheetMaterialId} onClick={() => setChoice(sheetMaterialId)} className={tab(!showBook && pdf === sheetMaterialId)}>
+            <button
+              role="tab"
+              aria-selected={!showNotes && !showBook && pdf === sheetMaterialId}
+              onClick={() => setChoice(sheetMaterialId)}
+              className={tab(!showNotes && !showBook && pdf === sheetMaterialId)}
+            >
               Sheet PDF
             </button>
           )}
@@ -222,7 +236,7 @@ function SheetSide(props: {
         {others.length > 0 && (
           <select
             aria-label="Other material"
-            value={!showBook && pdf !== sheetMaterialId && pdf !== null ? pdf : ""}
+            value={!showNotes && !showBook && pdf !== sheetMaterialId && pdf !== null ? pdf : ""}
             onChange={(e) => e.target.value && setChoice(Number(e.target.value))}
             className={`${inputClass} w-auto max-w-[16rem]`}
           >
@@ -234,14 +248,16 @@ function SheetSide(props: {
             ))}
           </select>
         )}
-        {!showBook && pdf !== null && (
+        {!showNotes && !showBook && pdf !== null && (
           <a href={materialFileUrl(pdf)} target="_blank" rel="noreferrer" className="ml-auto shrink-0 text-sm text-zinc-500 hover:text-white">
             Open ↗
           </a>
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-zinc-900/60 p-2">
-        {showBook ? (
+        {showNotes ? (
+          <ExerciseNotes exerciseId={exercise.id} exerciseLabel={exercise.label} courseId={course.id} courseCode={course.code} slug={props.slug} />
+        ) : showBook ? (
           <BookView exerciseId={exercise.id} slug={props.slug} />
         ) : pdf !== null ? (
           <PdfViewer key={pdf} url={materialFileUrl(pdf)} />

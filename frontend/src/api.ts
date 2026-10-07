@@ -507,6 +507,19 @@ export interface CheatSheetTopic {
   rows: NoteBlock[];
 }
 
+export interface ExerciseNotes {
+  match: "section" | "week" | "none" | "hidden"; // hidden: graded work with no AI help
+  section: string | null;
+  topics: { id: number; title: string; sections: string[]; note_blocks: NoteBlock[] }[];
+  course_has_notes: boolean;
+}
+
+export interface NoteSearchHit {
+  topic_id: number;
+  topic_title: string;
+  block: NoteBlock;
+}
+
 export type NoteBlockInput = Pick<NoteBlock, "heading"> & Partial<Pick<NoteBlock, "kind" | "body_md" | "rule_md" | "section">>;
 
 export const api = {
@@ -545,6 +558,8 @@ export const api = {
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
   courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
   topic: (id: number) => request<TopicDetail>(`/topics/${id}`),
+  exerciseNotes: (exerciseId: number) => request<ExerciseNotes>(`/exercises/${exerciseId}/notes`),
+  searchNotes: (courseId: number, q: string) => request<NoteSearchHit[]>(`/courses/${courseId}/notes/search?q=${encodeURIComponent(q)}`),
   courseCheatSheet: (courseId: number) => request<CheatSheetTopic[]>(`/courses/${courseId}/cheat-sheet`),
   updateTopic: (id: number, patch: { title?: string; summary?: string }) => request<TopicDetail>(`/topics/${id}`, json("PATCH", patch)),
   deleteTopic: (id: number) => request<void>(`/topics/${id}`, { method: "DELETE" }),

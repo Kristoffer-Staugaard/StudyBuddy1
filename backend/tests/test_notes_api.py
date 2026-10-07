@@ -100,3 +100,27 @@ async def test_a_course_cheat_sheet_has_every_topics_rows(api):
     assert [r["heading"] for r in topic["rows"]] == ["De Morgan", "Contrapositive", "Mine"]  # rows only, in order
     assert [r["section"] for r in topic["rows"]] == ["Core laws", "Implication", "Proved myself"]
 
+
+async def test_the_notes_beside_an_exercise(api):
+    topic_id, ids, l2 = await setup_topic(api)
+    sheet = api.get(f"/api/courses/{course_id(api)}/sheets").json()[0]
+    by_label = {e["label"]: e["id"] for e in sheet["exercises"]}
+    notes = api.get(f"/api/exercises/{by_label['1.3.6']}/notes").json()
+    assert (notes["match"], notes["section"]) == ("section", "1.3")
+    assert [t["title"] for t in notes["topics"]] == ["Logical equivalences"] and len(notes["topics"][0]["note_blocks"]) == 3
+    week = api.get(f"/api/exercises/{by_label['1.4.5']}/notes").json()  # no topic on 1.4, but Lecture 2 is the same week
+    assert (week["match"], week["section"], [t["title"] for t in week["topics"]]) == ("week", "1.4", ["Logical equivalences"])
+
+    api.patch(f"/api/sheets/{sheet['id']}", json={"kind": "graded", "due_at": "2030-01-01T12:00:00", "ai_policy": "no_ai"})
+    hidden = api.get(f"/api/exercises/{by_label['1.3.6']}/notes").json()
+    assert (hidden["match"], hidden["topics"]) == ("hidden", [])  # the notes are the tutor's: no AI means none
+
+
+async def test_searching_a_courses_notes(api):
+    topic_id, ids, _ = await setup_topic(api)
+    hits = api.get(f"/api/courses/{course_id(api)}/notes/search", params={"q": "swap"}).json()
+    assert [(h["topic_title"], h["block"]["heading"]) for h in hits] == [("Logical equivalences", "Contrapositive")]
+    assert [h["block"]["heading"] for h in api.get(f"/api/courses/{course_id(api)}/notes/search", params={"q": "core laws"}).json()] == ["De Morgan"]
+    assert len(api.get(f"/api/courses/{course_id(api)}/notes/search", params={"q": "equivalences"}).json()) == 3  # the topic's title
+    assert api.get(f"/api/courses/{course_id(api)}/notes/search", params={"q": "e"}).json() == []  # too short
+

@@ -21,17 +21,20 @@ from sqlalchemy.orm import Session, selectinload
 from studybuddy import truth_table
 from studybuddy.common import get_or_404
 from studybuddy.db import get_session
-from studybuddy.models import Course, Exercise, LectureNotes, Material, NoteBlock, Sheet, Topic
+from studybuddy.models import GRADED_KINDS, Course, Exercise, LectureNotes, Material, NoteBlock, Sheet, Topic
 from studybuddy.schemas import (
     CheatSheetTopicOut,
     CourseNotesOut,
+    ExerciseNotesOut,
     LectureEntryOut,
     NoteBlockIn,
     NoteBlockOut,
     NoteBlockUpdate,
     NoteExerciseOut,
     NoteLectureRef,
+    NoteSearchHit,
     NoteSourceOut,
+    TopicNotesOut,
     TopicOut,
     TopicSummaryOut,
     TopicUpdate,
@@ -411,6 +414,66 @@ def course_cheat_sheet(course_id: int, db: Session = Depends(get_session)):
         for t in topics
         if any(b.kind == "cheat" for b in t.blocks)
     ]
+
+
+def _label_section(label: str) -> str | None:
+    """ "1.3.7ab" → "1.3"; "3.24" → "3"; "C2" → None"""
+    parts = label.split()[0].split(".")
+    return ".".join(parts[:-1]) if len(parts) > 1 and parts[0].isdigit() else None
+
+
+@router.get("/exercises/{exercise_id}/notes", response_model=ExerciseNotesOut)
+def exercise_notes(exercise_id: int, db: Session = Depends(get_session)):
+    """The topics an exercise is about, for the Notes tab beside it: those on its textbook
+    section (or naming it), else those made from its week's lectures. None for graded work the
+    tutor may not help with: the notes are written by the tutor."""
+    exercise = get_or_404(db, Exercise, exercise_id)
+    sheet = exercise.sheet
+    own_section = _label_section(exercise.label)
+    if sheet.course_id is None:
+        return ExerciseNotesOut(match="none", section=own_section, topics=[], course_has_notes=False)
+    if sheet.kind in GRADED_KINDS and sheet.ai_policy == "no_ai":
+        return ExerciseNotesOut(match="hidden", section=own_section, topics=[], course_has_notes=False)
+    topics = db.scalars(
+        select(Topic).options(selectinload(Topic.blocks)).where(Topic.course_id == sheet.course_id).order_by(Topic.sort)
+    ).all()
+
+    def out(ts: list[Topic]) -> list[TopicNotesOut]:
+        return [TopicNotesOut(id=t.id, title=t.title, sections=t.sections, note_blocks=[block_out(db, b) for b in t.blocks]) for t in ts]
+
+    by_section = [
+        t for t in topics
+        if any(exercise.id in b.exercise_ids for b in t.blocks) or any(_in_section(exercise.label, sec) for sec in t.sections)
+    ]
+    if by_section:
+        matched = next((sec for t in by_section for sec in t.sections if _in_section(exercise.label, sec)), own_section)
+        return ExerciseNotesOut(match="section", section=matched, topics=out(by_section), course_has_notes=True)
+    by_week = [t for t in topics if any(b.from_material and b.from_material.week_start == sheet.week_start for b in t.blocks)]
+    if by_week:
+        return ExerciseNotesOut(match="week", section=own_section, topics=out(by_week), course_has_notes=True)
+    return ExerciseNotesOut(match="none", section=own_section, topics=[], course_has_notes=bool(topics))
+
+
+@router.get("/courses/{course_id}/notes/search", response_model=list[NoteSearchHit])
+def search_notes(course_id: int, q: str, db: Session = Depends(get_session)):
+    """Blocks of a course's notes whose heading, text, rule or section mention `q` (at most 30)."""
+    course = get_or_404(db, Course, course_id)
+    needle = q.strip().lower()
+    if len(needle) < 2:
+        return []
+    like = f"%{needle}%"
+    rows = db.execute(
+        select(NoteBlock, Topic)
+        .join(Topic)
+        .where(Topic.course_id == course.id)
+        .where(
+            func.lower(NoteBlock.heading).like(like) | func.lower(NoteBlock.body_md).like(like)
+            | func.lower(NoteBlock.rule_md).like(like) | func.lower(NoteBlock.section).like(like) | func.lower(Topic.title).like(like)
+        )
+        .order_by(Topic.sort, NoteBlock.sort)
+        .limit(30)
+    ).all()
+    return [NoteSearchHit(topic_id=t.id, topic_title=t.title, block=block_out(db, b)) for b, t in rows]
 
 
 @router.get("/topics/{topic_id}", response_model=TopicOut)

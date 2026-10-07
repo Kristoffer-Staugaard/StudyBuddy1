@@ -145,7 +145,7 @@ function CheatRow({ row: r, slug, printed, sections }: { row: NoteBlock; slug: s
   );
 
   return (
-    <tr className={`border-t border-zinc-800 ${printed ? "" : "no-print"} ${tutors && r.check_status === "checked" && !r.approved ? "bg-[#13213a]/40" : ""}`}>
+    <tr id={`block-${r.id}`} className={`scroll-mt-4 border-t border-zinc-800 ${printed ? "" : "no-print"} ${tutors && r.check_status === "checked" && !r.approved ? "bg-[#13213a]/40" : ""}`}>
       <td className={`${CELL} pl-4`}>{r.heading}</td>
       <td className={`${CELL} text-[15px]`}>
         <MathRule latex={r.rule_md} />

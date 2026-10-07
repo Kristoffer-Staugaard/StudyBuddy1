@@ -3,8 +3,8 @@
 // own notes, and edit anything (an edit makes the text yours).
 
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, type TopicDetail } from "../api";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
@@ -24,6 +24,12 @@ export function TopicPage() {
   const [params, setParams] = useSearchParams();
   const cheat = params.get("view") === "cheat";
   const [approvedOnly, setApprovedOnly] = useApprovedOnly();
+  // A link to one block (a search result: #block-12) scrolls to it once the topic has loaded.
+  const { hash } = useLocation();
+  const loaded = !!topic.data;
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
+  }, [loaded, hash, cheat]);
 
   if (sem.isPending || topic.isPending) return <Loading />;
   const error = sem.error ?? topic.error;

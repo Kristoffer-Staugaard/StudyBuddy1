@@ -599,3 +599,25 @@ class CheatSheetTopicOut(BaseModel):
     title: str
     rows: list[NoteBlockOut]
 
+
+class TopicNotesOut(BaseModel):
+    id: int
+    title: str
+    sections: list[str]
+    note_blocks: list[NoteBlockOut]
+
+
+class ExerciseNotesOut(BaseModel):
+    """The notes beside an exercise: the topics on its textbook section, else from its week."""
+
+    match: Literal["section", "week", "none", "hidden"]
+    section: str | None  # the section that matched ("1.3"), or the exercise's own
+    topics: list[TopicNotesOut]
+    course_has_notes: bool
+
+
+class NoteSearchHit(BaseModel):
+    topic_id: int
+    topic_title: str
+    block: NoteBlockOut
+
