@@ -143,4 +143,5 @@ async def test_the_prompts_ask_for_sources_and_a_separate_check(api):
         make = (await tutor.get_prompt("make_notes", {"course": "DS820"})).messages[0].content.text
         check = (await tutor.get_prompt("check_notes", {})).messages[0].content.text
     assert "cite the exact pages" in make and "NEW chat" in make and "Check new notes" in make
+    assert "No 'Watch out'" in make
     assert "You didn't write them" in check and "re-read every page" in check and "record_check" in check
