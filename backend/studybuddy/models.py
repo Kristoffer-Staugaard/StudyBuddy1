@@ -138,6 +138,8 @@ class Sheet(Base):
     # "tutor" when Claude Desktop created it.
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
     made_by: Mapped[str] = mapped_column(String(16), default="me", server_default="me")
+    # Practice sets: the videos to watch first (Video ids, in order).
+    videos: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
     course: Mapped[Course | None] = relationship()
@@ -172,6 +174,12 @@ class Exercise(Base):
         back_populates="exercise", cascade="all, delete-orphan", order_by="AnswerPhoto.created_at"
     )
     problem_images: Mapped[list["ProblemImage"]] = relationship(cascade="all, delete-orphan")
+    # A tutor-made practice problem's hidden help (hints, solution steps, answer); see ProblemHelp.
+    help: Mapped["ProblemHelp | None"] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+    @property
+    def rung(self) -> str | None:
+        return self.help.rung if self.help else None
 
 
 class StatusEvent(Base):
@@ -244,6 +252,75 @@ class ProblemImage(Base):
     width: Mapped[int]
     height: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+# The ladder a practice set climbs: problems like the video's examples, then like the sheet's
+# exercises, then like the exam. (understand, example and gaps are from the first version: older
+# problems keep them, new ones don't use them; the user found them unhelpful.)
+Rung = Literal["video", "own", "exam", "understand", "example", "gaps"]
+
+
+class ProblemHelp(Base):
+    """What the tutor wrote along with a practice problem, kept hidden until you ask: hints, the
+    solution in steps, and the final answer. You reveal them one at a time (hints_shown,
+    steps_shown, answer_shown remember how far you went).
+
+    Like notes, nothing false may reach you: the help cites the course pages the problem builds
+    on (`sources`, required when the set has a course), StudyBuddy checks any propositional-logic
+    claim in it by truth table (a wrong one is refused), and a second tutor chat checks it
+    (check_status). Help that failed its check is not shown until the tutor has fixed it."""
+
+    __tablename__ = "problem_help"
+
+    exercise_id: Mapped[int] = mapped_column(ForeignKey("exercise.id", ondelete="CASCADE"), primary_key=True)
+    rung: Mapped[str] = mapped_column(String(16))  # Rung
+    topic_id: Mapped[int | None] = mapped_column(ForeignKey("topic.id", ondelete="SET NULL"))  # its notes
+    hints: Mapped[list[str]] = mapped_column(JSON, default=list)  # Markdown, mildest first
+    steps: Mapped[list[str]] = mapped_column(JSON, default=list)  # the solution, one step each
+    answer_md: Mapped[str] = mapped_column(Text, default="")  # the final answer, short
+    sources: Mapped[list[dict]] = mapped_column(JSON, default=list)  # [{"material_id": 3, "pages": "2-3"}]
+    check_status: Mapped[str] = mapped_column(String(16), default="unchecked")  # CheckStatus
+    check_note: Mapped[str] = mapped_column(Text, default="")
+    checked_at: Mapped[datetime | None]
+    truth_table: Mapped[str | None] = mapped_column(String(8))  # "ok"; None: nothing to check
+    truth_table_note: Mapped[str] = mapped_column(Text, default="")
+    # Parts with a definite answer that StudyBuddy checks the moment you enter yours:
+    # [{"label": "(a)", "kind": "truth"|"formula"|"number"|"choice", "prompt": "…", "answer": …,
+    #   "options": [...] (choice), "negation_inward": bool (formula: no ¬ in front of ∀/∃/brackets)}]
+    answer_boxes: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    # Your latest entry in each box, by position: [{"value": …, "result": "right"|"wrong"|"inward", "tries": 2}]
+    box_results: Mapped[list[dict | None]] = mapped_column(JSON, default=list)
+    # "What is this asking?": the problem in plain words, what each symbol stands for and what a
+    # finished answer looks like, never how to solve it.
+    asking_md: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # The part of a video it follows: {"video": Video id, "at": seconds}.
+    video: Mapped[dict | None] = mapped_column(JSON)
+    prepares_for: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")  # sheet exercise ids
+    hints_shown: Mapped[int] = mapped_column(default=0)
+    steps_shown: Mapped[int] = mapped_column(default=0)
+    answer_shown: Mapped[bool] = mapped_column(default=False)
+
+    topic: Mapped["Topic | None"] = relationship()
+
+
+class Video(Base):
+    """A video from a series that follows the course's textbook (e.g. "Discrete Math I", numbered
+    by Rosen's sections), to watch before a practice set. The transcript is fetched once, when the
+    tutor first reads it: [[seconds, text], ...]."""
+
+    __tablename__ = "video"
+    __table_args__ = (UniqueConstraint("course_id", "youtube_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("course.id", ondelete="CASCADE"), index=True)
+    youtube_id: Mapped[str] = mapped_column(String(32))
+    series: Mapped[str] = mapped_column(String(200))
+    number: Mapped[int]  # its place in the series
+    title: Mapped[str] = mapped_column(String(300))
+    section: Mapped[str | None] = mapped_column(String(16))  # the textbook section, "1.5"
+    transcript: Mapped[list | None] = mapped_column(JSON)
+
+    course: Mapped[Course] = relationship()
 
 
 SessionKind = Literal["lecture", "exercise_class", "lab", "other"]

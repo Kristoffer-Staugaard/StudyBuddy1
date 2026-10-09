@@ -110,6 +110,64 @@ export interface Exercise {
   status: Status;
   confidence: Confidence | null;
   prompt_md: string; // the problem's text, for exercises not on a PDF (practice sets)
+  rung: Rung | null; // a tutor-made practice problem's step on the ladder
+}
+
+/** The ladder a tutor-made practice set climbs. */
+export type Rung = "video" | "own" | "exam" | "understand" | "example" | "gaps"; // the last three: older problems
+
+/** A video from a series that follows the course's textbook. */
+export interface Video {
+  id: number;
+  youtube_id: string;
+  title: string;
+  series: string;
+  section: string | null;
+}
+
+/** A sheet exercise a practice problem gets you ready for. */
+export interface PreparesFor {
+  exercise_id: number;
+  label: string;
+  sheet_id: number;
+  sheet_title: string;
+  status: Status;
+  confidence: Confidence | null;
+}
+
+/** A tutor-made practice problem's help, as far as you've revealed it (the rest stays hidden). */
+export interface ProblemHelp {
+  rung: Rung;
+  rung_label: string; // "Worked example"
+  topic_id: number | null;
+  topic_title: string | null;
+  sources: NoteSource[];
+  check_status: "unchecked" | "checked" | "failed";
+  check_note: string;
+  hints_total: number;
+  steps_total: number;
+  has_answer: boolean;
+  hints: string[];
+  steps: string[];
+  answer_md: string | null;
+  asking_md: string; // "What is this asking?"
+  video: (Video & { at: number; at_label: string }) | null; // the part of a video it follows
+  prepares_for: PreparesFor[];
+  boxes: AnswerBox[];
+}
+
+export type BoxResult = "right" | "wrong" | "inward" | "unreadable";
+
+/** A part you enter your answer into; StudyBuddy checks it at once (the answer stays on the server). */
+export interface AnswerBox {
+  label: string; // "(a)"
+  kind: "truth" | "formula" | "number" | "choice";
+  prompt: string;
+  options: string[]; // choice
+  negation_inward: boolean; // formula: no ¬ in front of a quantifier or bracket
+  value: string | null; // your latest entry
+  result: Exclude<BoxResult, "unreadable"> | null;
+  tries: number;
 }
 
 export interface Sheet {
@@ -577,6 +635,13 @@ export const api = {
     request<PracticeSet>(`/practice-sets/${id}`, json("PATCH", patch)),
   saveProblemText: (exerciseId: number, prompt_md: string, keepalive = false) =>
     request<Exercise>(`/exercises/${exerciseId}`, { ...json("PATCH", { prompt_md }), keepalive }),
+  problemHelp: (exerciseId: number) => request<ProblemHelp>(`/exercises/${exerciseId}/help`),
+  /** Show the next hint or step, or the answer. */
+  revealHelp: (exerciseId: number, what: "hint" | "step" | "answer") =>
+    request<ProblemHelp>(`/exercises/${exerciseId}/help/reveal`, json("POST", { what })),
+  practiceSetVideos: (sheetId: number) => request<Video[]>(`/practice-sets/${sheetId}/videos`),
+  checkAnswerBox: (exerciseId: number, index: number, value: string) =>
+    request<{ result: BoxResult; message: string; help: ProblemHelp }>(`/exercises/${exerciseId}/help/boxes/${index}`, json("POST", { value })),
   /** A new problem (practice set) or question (test) at the end. */
   addProblem: (sheetId: number) => request<Sheet>(`/sheets/${sheetId}/problems`, { method: "POST" }),
   uploadProblemImage: (exerciseId: number, file: File | Blob) => {

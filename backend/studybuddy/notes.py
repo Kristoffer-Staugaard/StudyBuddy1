@@ -369,6 +369,24 @@ def topic_exercises(db: Session, topic: Topic, exercises: list[tuple[Exercise, s
     return [e for e, section in exercises if e.id in named or in_sections(section, topic.sections)]
 
 
+def sheet_topics(db: Session, sheet: Sheet) -> list[tuple[Topic | None, str | None, bool, list[Exercise]]]:
+    """What a sheet practises, as (notes topic, section, guessed, its exercises on the sheet), in
+    the sheet's order. An exercise belongs to the topics on its textbook section (or naming it);
+    failing that, the topics made from its week's lectures are a guess (guessed=True); one with
+    neither is grouped by its section with no topic. The caller commits the sections looked up."""
+    topics = db.scalars(select(Topic).options(selectinload(Topic.blocks)).where(Topic.course_id == sheet.course_id).order_by(Topic.sort)).all()
+    by_week = [t for t in topics if any(b.from_material and b.from_material.week_start == sheet.week_start for b in t.blocks)]
+    groups: dict[tuple, tuple[Topic | None, str | None, bool, list[Exercise]]] = {}
+    for e in sheet.exercises:
+        section = exercise_section(e)
+        found = [t for t in topics if any(e.id in b.exercise_ids for b in t.blocks) or in_sections(section, t.sections)]
+        guessed = not found and bool(by_week)
+        for t in found or by_week or [None]:
+            key = ("topic", t.id, guessed) if t else ("section", section)
+            groups.setdefault(key, (t, section if t is None else None, guessed, []))[3].append(e)
+    return list(groups.values())
+
+
 # --- The web app: reading notes, approving, your own notes --------------------------------------
 
 
@@ -401,7 +419,7 @@ def _summary(db: Session, topic: Topic, exercises: list[Exercise]) -> dict:
     }
 
 
-def _source_out(db: Session, source: dict) -> NoteSourceOut | None:
+def source_out(db: Session, source: dict) -> NoteSourceOut | None:
     m = db.get(Material, source["material_id"])
     if m is None:
         return None
@@ -413,7 +431,7 @@ def block_out(db: Session, b: NoteBlock) -> NoteBlockOut:
     return NoteBlockOut(
         id=b.id, kind=b.kind, heading=b.heading, body_md=b.body_md, rule_md=b.rule_md,
         rule_lang="python" if from_sheets(db, b.topic.course) else "latex", section=b.section,
-        sources=[out for s in b.sources if (out := _source_out(db, s))], exercise_ids=b.exercise_ids, made_by=b.made_by,
+        sources=[out for s in b.sources if (out := source_out(db, s))], exercise_ids=b.exercise_ids, made_by=b.made_by,
         from_lecture=b.from_material.title if b.from_material else None, check_status=b.check_status,
         check_note=b.check_note, truth_table=b.truth_table, truth_table_note=b.truth_table_note,
         approved=b.approved_at is not None or not _tutor_open(b), edited_by_user=b.edited_by_user,

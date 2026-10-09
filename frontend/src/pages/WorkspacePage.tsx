@@ -16,6 +16,7 @@ import { BookView, bookQuery } from "../workspace/BookExercise";
 import { ExerciseWork } from "../workspace/ExerciseWork";
 import { AddProblem, DeleteProblem, PracticeSetHeader } from "../workspace/PracticeSet";
 import { ProblemPane } from "../workspace/ProblemPane";
+import { VideoPlayerProvider, WatchFirst } from "../workspace/VideoPlayer";
 import { TestHeader } from "../workspace/TestHeader";
 import { usePython } from "../workspace/usePython";
 import { useR } from "../workspace/useR";
@@ -106,11 +107,15 @@ export function WorkspacePage() {
         <section aria-label={own ? noun : "The exercise"} className={`min-h-0 min-w-0 flex-1 flex-col ${mobilePane === "pdf" ? "flex" : "hidden lg:flex"}`}>
           {own ? (
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-zinc-900/60 p-3">
-              {current ? (
-                <ProblemPane key={current.id} exercise={current} sheetId={s.id} noun={noun} />
-              ) : (
-                <p className="p-3 text-sm text-zinc-500">No {noun.toLowerCase()}s yet. Add one above.</p>
-              )}
+              {/* One video player for the set, kept while you move between its problems. */}
+              <VideoPlayerProvider>
+                {practice && <WatchFirst setId={s.id} />}
+                {current ? (
+                  <ProblemPane key={current.id} exercise={current} sheetId={s.id} slug={slug!} noun={noun} />
+                ) : (
+                  <p className="p-3 text-sm text-zinc-500">No {noun.toLowerCase()}s yet. Add one above.</p>
+                )}
+              </VideoPlayerProvider>
             </div>
           ) : (
             <SheetSide

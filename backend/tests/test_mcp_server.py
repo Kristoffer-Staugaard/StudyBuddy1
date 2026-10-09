@@ -4,6 +4,7 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 from mcp import Client
+from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from studybuddy import mcp_server
@@ -40,7 +41,11 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_server, "session_factory", factory)
     db = factory()
     import_semester(db, SEMESTER)
-    app.dependency_overrides[get_session] = lambda: db
+    def session():
+        db.expire_all()  # see what the MCP server's own sessions committed, as a real request would
+        return db
+
+    app.dependency_overrides[get_session] = session
     yield TestClient(app)
     app.dependency_overrides.clear()
     db.close()
@@ -74,7 +79,8 @@ async def test_tools_are_listed(api):
     assert names == {
         "overview", "list_sheets", "get_sheet", "list_material", "search_material",
         "read_pages", "get_my_work", "update_exercise", "add_exercises", "find_in_book",
-        "create_practice_set", "add_practice_problems", "list_practice_sets",
+        "create_practice_set", "add_practice_problems", "list_practice_sets", "revise_practice_problem", "record_practice_check", "sheet_topics",
+        "find_videos", "video_transcript", "set_watch_first",
         "notes_overview", "get_topic", "create_topic", "update_topic", "add_notes", "revise_note",
         "record_check", "finish_lecture", "run_python",
     }
@@ -162,7 +168,7 @@ async def test_graded_work_is_guarded(api):
 async def test_prompts(api):
     async with Client(mcp_server.server) as client:
         names = {p.name for p in (await client.list_prompts()).prompts}
-        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic", "make_notes", "check_notes"}
+        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic", "practice_sheet", "check_practice", "make_notes", "check_notes"}
         p = await client.get_prompt("check_my_work", {"course": "DS827", "exercise": "W41 problem 2"})
         assert "W41 problem 2" in p.messages[0].content.text
         p = await client.get_prompt("practice_topic", {"topic": "proof by induction"})  # course is optional
@@ -269,33 +275,104 @@ async def test_practice_sets_show_their_problem_text(api):
     assert "Tagged practice" not in listing
 
 
+def problem(text, **extra):
+    return {"text": text, "rung": "own", "answer": "42", "asking": "Find the number.", **extra}
+
+
 @pytest.mark.anyio
 async def test_the_tutor_makes_practice_sets(api):
+    lecture = add_pdf(api, "DS820", "lecture", "Lecture 3", ["Induktion", "Induktionsskridtet"])
+    src = [{"material_id": lecture["id"], "pages": "1-2"}]
     async with Client(mcp_server.server) as client:
         made = texts(await client.call_tool("create_practice_set", {
             "title": "Induktion",
             "course": "diskrete metoder",  # aliases work
             "tags": ["#Induktion", "Beviser"],
-            "problems": ["Vis at \\(n^2+n\\) er lige for alle $n \\in \\mathbb{N}$.", "Vis at $$\\sum_{k=1}^n k = \\frac{n(n+1)}{2}$$"],
+            "problems": [
+                problem("Vis at \\(n^2+n\\) er lige for alle $n \\in \\mathbb{N}$.", rung="exam", sources=src),
+                problem("Vis at $$\\sum_{k=1}^n k = \\frac{n(n+1)}{2}$$", sources=src, hints=["Start med $n=1$."], steps=["Basis: \\(1 = 1\\).", "Skridt: …"]),
+            ],
         }))
         set_id = int(made.split("practice set ")[1].split(":")[0])
-        more = texts(await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": ["Find $2^{10}$."]}))
+        more = texts(await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [problem("Find $2^{10}$.", sources=src)]}))
         listing = texts(await client.call_tool("list_practice_sets", {"course": "DS820"}))
         empty = texts(await client.call_tool("list_practice_sets", {"course": "DS827"}))
         sheet = api.get(f"/api/sheets/{set_id}").json()
-        refused = await client.call_tool("add_practice_problems", {"sheet_id": add_pdf(api, "DS827", "sheet", "Sheet", ["x"])["sheet_id"], "problems": ["x"]})
-        nothing = await client.call_tool("create_practice_set", {"title": "Empty", "problems": [" "]})
+        refused = await client.call_tool("add_practice_problems", {"sheet_id": add_pdf(api, "DS827", "sheet", "Sheet", ["x"])["sheet_id"], "problems": [problem("x")]})
+        nothing = await client.call_tool("create_practice_set", {"title": "Empty", "problems": []})
+        no_sources = await client.call_tool("create_practice_set", {"title": "Unsourced", "course": "DS820", "problems": [problem("x")]})
+        no_solution = await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [{"text": "x", "rung": "own", "asking": "?", "sources": src}]})
+        wrong = await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [
+            problem("ok", sources=src), problem("Simplify", sources=src, steps=["$\\neg(p \\land q) \\equiv \\neg p \\land \\neg q$"])
+        ]})
+        bad_pages = await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [problem("x", sources=[{"material_id": lecture["id"], "pages": "9"}])]})
+        no_course = texts(await client.call_tool("create_practice_set", {"title": "General", "problems": [problem("What is $2+2$?")]}))
+        after = api.get(f"/api/sheets/{set_id}").json()
 
     assert "Induktion" in made and "(DS820, tags induktion, beviser), 2 problems" in made and f"/w/{set_id}?e=" in made
+    assert "problem 1 (exercise" in made and "Exam style" in made
     assert "Added 1 problems" in more and "problem 3" in more
     assert f"set {set_id}: “Induktion” · DS820 · tags induktion, beviser · 0/3 done" in listing and "by you (the tutor)" in listing
     assert "No practice sets for DS827" in empty
     assert (sheet["tags"], sheet["made_by"]) == (["induktion", "beviser"], "tutor")
-    assert [e["label"] for e in sheet["exercises"]] == ["1", "2", "3"]
+    assert [(e["label"], e["rung"]) for e in sheet["exercises"]] == [("1", "exam"), ("2", "own"), ("3", "own")]
     assert sheet["exercises"][0]["prompt_md"] == "Vis at $n^2+n$ er lige for alle $n \\in \\mathbb{N}$.\n"
     assert sheet["exercises"][1]["prompt_md"] == "Vis at\n\n$$\n\\sum_{k=1}^n k = \\frac{n(n+1)}{2}\n$$\n"
     assert refused.is_error and "isn't a practice set" in texts(refused)
     assert nothing.is_error
+    assert no_sources.is_error and "cite the course pages" in texts(no_sources)
+    assert no_solution.is_error and "give the solution" in texts(no_solution)
+    assert wrong.is_error and "truth table disagrees" in texts(wrong)
+    assert bad_pages.is_error and "don't exist" in texts(bad_pages)
+    assert len(after["exercises"]) == 3  # refused calls added nothing, not even their good problems
+    assert "Unsourced" not in listing and "1 problems" in no_course
+
+
+@pytest.mark.anyio
+async def test_practice_help_is_revealed_piece_by_piece_and_checked(api):
+    lecture = add_pdf(api, "DS820", "lecture", "Lecture 4", ["Kvantorer"])
+    async with Client(mcp_server.server) as client:
+        made = texts(await client.call_tool("create_practice_set", {
+            "title": "Kvantorer", "course": "DS820",
+            "problems": [problem("Negate $\\forall x\\, P(x)$.", rung="own", hints=["Flip the quantifier.", "Then negate $P$."],
+                                 steps=["$\\neg\\forall x\\,P(x) \\equiv \\exists x\\,\\neg P(x)$ by De Morgan for quantifiers."],
+                                 answer="$\\exists x\\,\\neg P(x)$", sources=[{"material_id": lecture["id"], "pages": "1"}])],
+        }))
+        ex = int(made.split("(exercise ")[1].split(")")[0])
+
+        fresh = api.get(f"/api/exercises/{ex}/help").json()
+        hint = api.post(f"/api/exercises/{ex}/help/reveal", json={"what": "hint"}).json()
+        api.post(f"/api/exercises/{ex}/help/reveal", json={"what": "hint"})
+        hints = api.post(f"/api/exercises/{ex}/help/reveal", json={"what": "hint"}).json()  # no third hint
+        answer = api.post(f"/api/exercises/{ex}/help/reveal", json={"what": "answer"}).json()
+
+        sheet = texts(await client.call_tool("get_sheet", {"sheet_id": api.get("/api/practice-sets").json()[0]["id"]}))
+        work = texts(await client.call_tool("get_my_work", {"exercise_id": ex}))
+        no_note = await client.call_tool("record_practice_check", {"exercise_id": ex, "verdict": "failed", "note": " "})
+        await client.call_tool("record_practice_check", {"exercise_id": ex, "verdict": "failed", "note": "Step 1 skips the inner negation."})
+        failed = api.get(f"/api/exercises/{ex}/help").json()
+        blocked = api.post(f"/api/exercises/{ex}/help/reveal", json={"what": "step"})
+        revised = texts(await client.call_tool("revise_practice_problem", {"exercise_id": ex, "changes": {"hints": ["Flip it."]}}))
+        after = api.get(f"/api/exercises/{ex}/help").json()
+        await client.call_tool("record_practice_check", {"exercise_id": ex, "verdict": "checked", "note": "Solved it myself; matches Lecture 4 p. 1."})
+        checked = api.get(f"/api/exercises/{ex}/help").json()
+        not_tutors = await client.call_tool("record_practice_check", {"exercise_id": api.post("/api/practice-sets", json={"title": "Mine"}).json()["exercises"][0]["id"], "verdict": "checked", "note": "x"})
+
+    assert (fresh["rung_label"], fresh["hints"], fresh["steps"], fresh["answer_md"]) == ("Like the sheet", [], [], None)
+    assert (fresh["hints_total"], fresh["steps_total"], fresh["has_answer"], fresh["check_status"]) == (2, 1, True, "unchecked")
+    assert fresh["sources"][0]["title"] == "Lecture 4"
+    assert hint["hints"] == ["Flip the quantifier.\n"]
+    assert len(hints["hints"]) == 2 and hints["steps"] == []
+    assert answer["answer_md"] == "$\\exists x\\,\\neg P(x)$\n"
+    assert "Like the sheet" in sheet and "waiting for a check" in sheet and "Hint 2: Then negate" in sheet and "seen 2/2 hints, 0/1 steps, and the answer" in sheet
+    assert "tutor-made practice problem" in work and "Answer:" in work
+    assert no_note.is_error
+    assert failed["check_status"] == "failed" and failed["hints"] == [] and failed["answer_md"] is None
+    assert blocked.status_code == 409
+    assert "waiting for a check again" in revised
+    assert after["check_status"] == "unchecked" and after["hints"] == ["Flip it.\n"] and after["hints_total"] == 1
+    assert checked["check_status"] == "checked" and checked["check_note"].startswith("Solved it")
+    assert not_tutors.is_error
 
 
 @pytest.mark.anyio
@@ -311,3 +388,134 @@ async def test_the_tutor_sees_screenshots_in_a_problem(api):
     async with Client(mcp_server.server) as client:
         r = await client.call_tool("get_my_work", {"exercise_id": ex})
     assert "Screenshot 1 in the problem" in texts(r) and len(images(r)) == 1
+
+
+@pytest.mark.anyio
+async def test_answer_boxes_are_checked_at_once_without_giving_the_answer_away(api):
+    lecture = add_pdf(api, "DS820", "lecture", "Lecture 5", ["Negation"])
+    src = [{"material_id": lecture["id"], "pages": "1"}]
+    boxes = [
+        {"label": "(b)", "kind": "formula", "prompt": "Negate A", "negation_inward": True,
+         "answer": r"\exists x \in \mathbb{Z}^+ : \forall y \in \mathbb{Z}^+ : x + y \neq 2"},
+        {"label": "(c)", "kind": "number", "answer": "7/2"},
+    ]
+    async with Client(mcp_server.server) as client:
+        made = texts(await client.call_tool("create_practice_set", {"title": "Boxes", "course": "DS820", "problems": [
+            problem(r"$A: \forall x \in \mathbb{Z}^+ : \exists y \in \mathbb{Z}^+ : x + y = 2$", sources=src, answer_boxes=boxes)
+        ]}))
+        ex = int(made.split("(exercise ")[1].split(")")[0])
+        set_id = int(made.split("practice set ")[1].split(":")[0])
+        bad_formula = await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [
+            problem("x", sources=src, answer_boxes=[{"label": "(a)", "kind": "formula", "answer": r"\forall x : (P(x)"}])]})
+        no_true_false = await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [
+            problem("x", sources=src, answer_boxes=[{"label": "(a)", "kind": "truth", "answer": "false"}])]})
+
+        shown = api.get(f"/api/exercises/{ex}/help").json()
+        check = lambda i, v: api.post(f"/api/exercises/{ex}/help/boxes/{i}", json={"value": v}).json()
+        not_inward = check(0, r"\neg\forall x\in\mathbb{Z}^{+}:\exists y\in\mathbb{Z}^{+}:x+y=2")
+        wrong_formula = check(0, r"\exists x\in\mathbb{Z}^{+}:\forall y\in\mathbb{Z}^{+}:x+y=2")
+        unreadable = check(0, r"\exists x : (")
+        right_formula = check(0, r"\exists x\in\mathbb{Z}^{+}:\forall y\in\mathbb{Z}^{+}:x+y\ne2")
+        wrong_number, number = check(1, "3"), check(1, r"\frac{7}{2}")
+        missing = api.post(f"/api/exercises/{ex}/help/boxes/9", json={"value": "x"})
+        sheet = texts(await client.call_tool("get_sheet", {"sheet_id": set_id}))
+
+    assert [b["kind"] for b in shown["boxes"]] == ["formula", "number"]
+    assert "answer" not in str(shown["boxes"]).replace("negation_inward", "")  # the right answers stay on the server
+    assert bad_formula.is_error and "can't read the formula" in texts(bad_formula)
+    assert no_true_false.is_error  # only answers you build: formulas and numbers
+    assert not_inward["result"] == "inward" and "move it all the way in" in not_inward["message"]
+    assert wrong_formula["result"] == "wrong"
+    assert unreadable["result"] == "unreadable"
+    assert right_formula["result"] == "right" and right_formula["help"]["boxes"][0]["tries"] == 3  # the unreadable one didn't count
+    assert (wrong_number["result"], number["result"]) == ("wrong", "right")
+    assert missing.status_code == 404
+    assert "Answer box (b) [formula] Negate A (no ¬ in front of a quantifier or bracket)" in sheet
+    assert "user's latest: 7/2" not in sheet and "after 2 tries" in sheet
+
+
+@pytest.mark.anyio
+async def test_a_sheets_topics_come_from_its_exercises_sections(api):
+    sheet = add_pdf(api, "DS820", "sheet", "Exercise sheet 3", ["Opgaver"])
+    async with Client(mcp_server.server) as client:
+        await client.call_tool("add_exercises", {"sheet_id": sheet["sheet_id"], "spec": "1.5.9ab, 1.5.19, 1.7.1, 2.1.3, C2"})
+        await client.call_tool("create_topic", {"course": "DS820", "title": "Nested quantifiers", "summary": "∀∃", "sections": ["1.5"]})
+        await client.call_tool("create_topic", {"course": "DS820", "title": "Proof methods", "summary": "Proofs", "sections": ["1.7", "1.8"]})
+        out = texts(await client.call_tool("sheet_topics", {"sheet_id": sheet["sheet_id"]}))
+        prompt = await client.get_prompt("practice_sheet", {"course": "DS820", "sheet": "3"})
+        test = api.post("/api/sheets", json={
+            "course_id": next(c["id"] for c in api.get("/api/semesters/test-sem").json()["courses"] if c["code"] == "DS820"),
+            "kind": "test", "title": "Test 2", "due_at": f"{TODAY.isoformat()}T12:00:00", "ai_policy": "no_ai",
+        }).json()
+        refused = texts(await client.call_tool("sheet_topics", {"sheet_id": test["id"]}))
+
+    nested, proofs = out.index("“Nested quantifiers”"), out.index("“Proof methods”")
+    assert nested < out.index("1.5.9ab") < out.index("1.5.19") < proofs < out.index("1.7.1")
+    assert "no notes topic yet (section 2.1)" in out and "2.1.3" in out
+    assert "no notes topic yet (not a textbook exercise)" in out and "C2" in out
+    text = prompt.messages[0].content.text
+    assert "sheet_topics" in text and "one practice set per topic" in text and "Sheet 3: <topic>" in text and "answer box" in text
+    assert "NO AI" in refused
+
+
+@pytest.mark.anyio
+async def test_practice_built_around_videos_and_aimed_at_sheet_exercises(api, monkeypatch):
+    from studybuddy import videos
+    from studybuddy.models import Course, Video
+    calls = []
+
+    def fake_fetch(youtube_id):
+        calls.append(youtube_id)
+        return [[0, "in this video we discuss nested quantifiers"], [200, "for all x there exists a y such that x plus y equals 0"]]
+
+    monkeypatch.setattr(videos, "fetch_transcript", fake_fetch)
+    with mcp_server.session_factory() as db:
+        ds820 = db.scalar(select(Course).where(Course.code == "DS820"))
+        ds827 = db.scalar(select(Course).where(Course.code == "DS827"))
+        videos.import_series(db, ds820, "Discrete Math I", [
+            ("Jth7m3j8uGA", "Discrete Math - 1.5.1 Nested Quantifiers and Negations"),
+            ("8ws-MMeDOSE", "Discrete Math - 1.5.2 Translating with Nested Quantifiers"),
+            ("01b3KjgPhfI", "Discrete Math - 1.7.1 Direct Proof"),
+        ])
+        videos.import_series(db, ds827, "Linear algebra", [("abc", "Vectors")])
+        db.commit()
+        nested, other_course = db.scalar(select(Video.id).where(Video.youtube_id == "Jth7m3j8uGA")), db.scalar(select(Video.id).where(Video.youtube_id == "abc"))
+
+    lecture = add_pdf(api, "DS820", "lecture", "Lecture 3", ["Kvantorer"])
+    src = [{"material_id": lecture["id"], "pages": "1"}]
+    sheet = add_pdf(api, "DS820", "sheet", "Exercise sheet 3", ["Opgaver"])
+    async with Client(mcp_server.server) as client:
+        await client.call_tool("add_exercises", {"sheet_id": sheet["sheet_id"], "spec": "1.5.19, 1.5.27"})
+        target = api.get(f"/api/sheets/{sheet['sheet_id']}").json()["exercises"][0]["id"]
+        found = texts(await client.call_tool("find_videos", {"course": "DS820", "sections": ["1.5"]}))
+        transcript = texts(await client.call_tool("video_transcript", {"video_id": nested}))
+        await client.call_tool("video_transcript", {"video_id": nested})  # kept: fetched once
+        made = texts(await client.call_tool("create_practice_set", {"title": "Sheet 3: Nested quantifiers", "course": "DS820", "videos": [nested], "problems": [
+            problem("Is $\\forall x\\, \\exists y\\, (x + y = 0)$ true over $\\{1, 2\\}$?", rung="video", video_id=nested, video_at=200, sources=src),
+            problem("Translate…", sources=src, prepares_for=[target]),
+        ]}))
+        set_id = int(made.split("practice set ")[1].split(":")[0])
+        first = int(made.split("(exercise ")[1].split(")")[0])
+        no_video = await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [problem("x", rung="video", sources=src)]})
+        foreign = await client.call_tool("set_watch_first", {"sheet_id": set_id, "video_ids": [other_course]})
+        no_asking = await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [{"text": "x", "rung": "own", "answer": "1", "sources": src}]})
+        test = api.post("/api/sheets", json={"course_id": next(c["id"] for c in api.get("/api/semesters/test-sem").json()["courses"] if c["code"] == "DS820"),
+                                              "kind": "test", "title": "Test 2", "due_at": f"{TODAY.isoformat()}T12:00:00", "ai_policy": "hints_only"}).json()
+        graded = await client.call_tool("add_practice_problems", {"sheet_id": set_id, "problems": [problem("x", sources=src, prepares_for=[test["exercises"][0]["id"]])]})
+        sheet_text = texts(await client.call_tool("get_sheet", {"sheet_id": set_id}))
+
+    help1 = api.get(f"/api/exercises/{first}/help").json()
+    help2 = api.get(f"/api/exercises/{first + 1}/help").json()
+    watch = api.get(f"/api/practice-sets/{set_id}/videos").json()
+    assert "1.5.1 Nested Quantifiers" in found and "1.5.2 Translating" in found and "Direct Proof" not in found
+    assert "[3:20] for all x there exists a y" in transcript and calls == ["Jth7m3j8uGA"]
+    assert (help1["rung_label"], help1["video"]["youtube_id"], help1["video"]["at_label"]) == ("Like the video", "Jth7m3j8uGA", "3:20")
+    assert help1["asking_md"] == "Find the number.\n"
+    assert help2["prepares_for"][0]["label"] == "1.5.19" and help2["prepares_for"][0]["sheet_title"] == "Exercise sheet 3"
+    assert [v["youtube_id"] for v in watch] == ["Jth7m3j8uGA"]
+    assert no_video.is_error and "follows a video" in texts(no_video)
+    assert foreign.is_error and "isn't one of this course's videos" in texts(foreign)
+    assert no_asking.is_error
+    assert graded.is_error and "graded work" in texts(graded)
+    assert "Watch first: video" in sheet_text and "Follows video" in sheet_text and "at 3:20" in sheet_text and "Prepares for: 1.5.19" in sheet_text
+    assert "What is this asking: Find the number." in sheet_text

@@ -122,7 +122,7 @@ class UploadAnalysis(BaseModel):
 
 # --- Sheets, exercises and progress ------------------------------------------------------
 
-from studybuddy.models import AiPolicy, Confidence, Effort, SheetKind, Status  # noqa: E402
+from studybuddy.models import AiPolicy, CheckStatus, Confidence, Effort, Rung, SheetKind, Status  # noqa: E402
 from studybuddy.progress import State  # noqa: E402
 
 
@@ -136,6 +136,7 @@ class ExerciseOut(BaseModel):
     status: Status
     confidence: Confidence | None
     prompt_md: str  # the problem's text, for exercises not on a PDF (practice sets)
+    rung: Rung | None = None  # a tutor-made practice problem's step on the ladder
 
 
 class SheetOut(BaseModel):
@@ -225,6 +226,79 @@ class PracticeSetUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=256)
     course_id: int | None = None  # sent as null: no course
     tags: Tags | None = None
+
+
+class AnswerBoxOut(BaseModel):
+    """A box you enter a part's answer into; the right answer never leaves the server."""
+
+    label: str
+    kind: Literal["truth", "formula", "number", "choice"]
+    prompt: str
+    options: list[str]
+    negation_inward: bool
+    value: str | None  # your latest entry
+    result: Literal["right", "wrong", "inward"] | None
+    tries: int
+
+
+class VideoOut(BaseModel):
+    id: int
+    youtube_id: str
+    title: str
+    series: str
+    section: str | None
+
+
+class ProblemVideoOut(VideoOut):
+    at: int  # seconds
+    at_label: str  # "3:20"
+
+
+class PreparesForOut(BaseModel):
+    """A sheet exercise a practice problem gets you ready for."""
+
+    exercise_id: int
+    label: str
+    sheet_id: int
+    sheet_title: str
+    status: Status
+    confidence: Confidence | None
+
+
+class ProblemHelpOut(BaseModel):
+    """A practice problem's help, as far as you've revealed it."""
+
+    rung: Rung
+    rung_label: str  # "Worked example"
+    topic_id: int | None
+    topic_title: str | None
+    sources: list["NoteSourceOut"]
+    check_status: CheckStatus
+    check_note: str
+    hints_total: int
+    steps_total: int
+    has_answer: bool
+    hints: list[str]  # the ones shown so far
+    steps: list[str]
+    answer_md: str | None  # None until shown
+    asking_md: str  # "What is this asking?" (not a spoiler: shown on request)
+    video: ProblemVideoOut | None  # the part of a video it follows
+    prepares_for: list[PreparesForOut]
+    boxes: list[AnswerBoxOut]
+
+
+class BoxCheckIn(BaseModel):
+    value: str = Field(max_length=2000)  # "true", a formula in LaTeX, a number, an option
+
+
+class BoxCheckOut(BaseModel):
+    result: Literal["right", "wrong", "inward", "unreadable"]
+    message: str
+    help: ProblemHelpOut
+
+
+class RevealIn(BaseModel):
+    what: Literal["hint", "step", "answer"]
 
 
 class PracticeSetOut(SheetOut):

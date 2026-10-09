@@ -24,11 +24,11 @@ from mcp_types import ToolAnnotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from studybuddy import backups, book_exercises, books, inbox, notes, pages, practice, sheets, storage, timetable
+from studybuddy import backups, book_exercises, books, inbox, notes, pages, practice, sheets, storage, timetable, videos
 from studybuddy import run_python as python_runner
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
-from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, NoteBlock, ProblemImage, Semester, Sheet, Topic
+from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, NoteBlock, ProblemHelp, ProblemImage, Semester, Sheet, Topic, Video
 from studybuddy.schemas import ExerciseSpecIn, ExerciseUpdate
 from studybuddy.weeks import pick_current, week_containing
 
@@ -63,10 +63,15 @@ update_exercise (done on their own, with hints, or after seeing the solution).
 
 Practice sets are the user's own problems (the app's Practice page), outside the teachers' sheets; \
 they never count towards progress, and full help is fine. When the user wants practice on a topic, \
-look at how the course teaches it (search_material, lectures), then create_practice_set with \
-problems in the course's language and notation, easy to hard, without solutions; give them the \
-link. They solve them in the app; check their answers with get_my_work when they ask. \
-list_practice_sets finds earlier sets, add_practice_problems adds more. Tests (the app's Tests \
+look at how the course teaches it (search_material, lectures, notes) and at its videos \
+(find_videos, video_transcript): the user learns from videos, not from explanations to read. Then \
+create_practice_set: videos to watch first, problems like the videos' examples, then like the sheet \
+exercises, then exam style, each with "What is this asking?" and hidden hints, steps and answer the \
+user reveals in the app (the prompt "Practice a topic" has the details); give them the \
+link. They type their answers in the app; check them with get_my_work when they ask. \
+list_practice_sets finds earlier sets, add_practice_problems adds more. A second chat checks your \
+problems ("Check practice"); fix failed ones with revise_practice_problem, which also adds answer \
+boxes to older problems. Tests (the app's Tests \
 page, official itslearning tests) are graded work: never make practice that answers a test's \
 questions.
 
@@ -296,6 +301,37 @@ def list_sheets(course: str, which: Literal["open", "all"] = "open") -> str:
         return "\n".join(lines)
 
 
+def _help_lines(db: Session, h: ProblemHelp) -> list[str]:
+    """A tutor-written problem's help, all of it (the user sees it piece by piece)."""
+    check = {"unchecked": "waiting for a check", "checked": "checked", "failed": "FAILED a check"}[h.check_status]
+    lines = [f"  Help ({check}{f': {h.check_note}' if h.check_note else ''}); the user has seen "
+             f"{h.hints_shown}/{len(h.hints)} hints, {h.steps_shown}/{len(h.steps)} steps"
+             f"{', and the answer' if h.answer_shown else ''}."]
+    if h.asking_md:
+        lines.append(f"  What is this asking: {h.asking_md.strip()}")
+    if h.video and (v := db.get(Video, h.video["video"])):
+        lines.append(f"  Follows video {v.id} “{v.title}” at {videos.clock(h.video.get('at') or 0)}")
+    if h.prepares_for:
+        ready = [e for i in h.prepares_for if (e := db.get(Exercise, i))]
+        lines.append("  Prepares for: " + ", ".join(f"{e.label} on “{e.sheet.title}” (exercise {e.id}, {_status(e.status, e.confidence)})" for e in ready))
+    if h.topic:
+        lines.append(f"  Notes topic: {h.topic.title} (topic {h.topic.id})")
+    if h.sources:
+        lines.append(f"  Builds on: {notes.describe_sources(db, h.sources)}")
+    lines += [f"  Hint {i}: {t}" for i, t in enumerate(h.hints, 1)]
+    lines += [f"  Step {i}: {t}" for i, t in enumerate(h.steps, 1)]
+    if h.answer_md:
+        lines.append(f"  Answer: {h.answer_md}")
+    results = list(h.box_results) + [None] * len(h.answer_boxes)
+    for b, r in zip(h.answer_boxes, results):
+        answer = ("true" if b["answer"] else "false") if b["kind"] == "truth" else b["answer"]
+        extra = f" (options: {' | '.join(b['options'])})" if b["options"] else ""
+        extra += " (no ¬ in front of a quantifier or bracket)" if b["negation_inward"] else ""
+        mine = f"user's latest: {r['value']} → {r['result']} after {r['tries']} tries" if r else "user hasn't entered anything"
+        lines.append(f"  Answer box {b['label']} [{b['kind']}] {b['prompt']}{extra}: answer {answer}; {mine}")
+    return lines
+
+
 @server.tool(annotations=READ_ONLY)
 def get_sheet(sheet_id: int) -> str:
     """One sheet: its exercises (with ids and status), its PDF, and the same week's lectures and
@@ -306,10 +342,16 @@ def get_sheet(sheet_id: int) -> str:
         if s.kind == "practice":
             tags = f" · tags: {', '.join(s.tags)}" if s.tags else ""
             lines = [f"Practice set {s.id}: “{s.title}” · {f'{c.code} {c.name}' if c else 'no course'}{tags} (the user's own problems)"]
+            watch = [v for i in s.videos if (v := db.get(Video, i))]
+            if watch:
+                lines.append("Watch first: " + "; ".join(f"video {v.id} “{v.title}”" for v in watch))
             for e in s.exercises:
-                lines.append(f"- problem {e.label} (exercise {e.id}): {_status(e.status, e.confidence)}")
+                rung = f" · {practice.RUNGS[e.rung]}" if e.rung else ""
+                lines.append(f"- problem {e.label} (exercise {e.id}){rung}: {_status(e.status, e.confidence)}")
                 if e.prompt_md.strip():
                     lines.append(f"  Problem text:\n{e.prompt_md}")
+                if h := e.help:
+                    lines += _help_lines(db, h)
             lines.append(f"Workspace: {_workspace(db, s)}")
             return "\n".join(lines)
         lines = [f"Sheet {s.id}: “{s.title}” · {c.code} {c.name} · {_week(c.semester, s.week_start)}"]
@@ -499,6 +541,8 @@ def get_my_work(exercise_id: int) -> list[str | Image]:
             for i, shot in enumerate(shots[:MAX_IMAGES], 1):
                 out.append(f"Screenshot {i} in the problem (/api/problem-images/{shot.id}):")
                 out.append(Image(data=storage.absolute(shot.file_path).read_bytes(), format="jpeg"))
+        if e.help:
+            out.append(f"It's a tutor-made practice problem ({practice.RUNGS[e.help.rung]}):\n" + "\n".join(_help_lines(db, e.help)))
         a = e.answer
         if a and a.notes_md.strip():
             out.append(f"Notes:\n{a.notes_md}")
@@ -544,10 +588,19 @@ def add_exercises(sheet_id: int, spec: str) -> str:
 # --- Practice sets ---------------------------------------------------------------------------
 
 _PROBLEM_FORMAT = (
-    "Each problem is Markdown, shown in the app as a document: math as $x^2$ inside a sentence (no "
-    "space just inside the dollars) and $$…$$ as a paragraph of its own (\\(…\\) and \\[…\\] are "
-    "converted); code in ``` fences with its language (```python, ```r); lists and tables as usual. "
-    "No solutions or answers in the text."
+    "Texts are Markdown, shown in the app as a document: math as $x^2$ inside a sentence (no space just "
+    "inside the dollars) and $$…$$ as a paragraph of its own (\\(…\\) and \\[…\\] are converted); code in "
+    "``` fences with its language (```python, ```r); lists and tables as usual. The problem text never "
+    "contains the solution (except a worked example's, which is the point of it): hints, steps and the "
+    "answer go in their own fields, hidden until the user asks for them one at a time. Every step and "
+    "answer must be right: work each out yourself and double-check it. StudyBuddy refuses help whose "
+    "propositional logic fails its truth table, and a set with a course needs the pages each problem "
+    "builds on (sources). Every problem has 'What is this asking?' (asking): the question in plain words, what "
+    "each symbol stands for, and what a finished answer looks like, never how to solve it; the user often can't "
+    "tell what an exercise wants. Give every part whose answer is a formula or a number an answer box "
+    "(answer_boxes; formulas are judged by meaning, so write the statements inside as the problem does); no "
+    "true/false or multiple choice. Explanations and proofs stay unboxed. "
+    "Everything you write waits for a check in a new chat (prompt 'Check practice')."
 )
 
 
@@ -559,16 +612,17 @@ def _practice_set(db: Session, sheet_id: int) -> Sheet:
 
 
 def _problem_lines(db: Session, s: Sheet, exercises: list[Exercise]) -> list[str]:
-    return [f"- problem {e.label} (exercise {e.id}): {_workspace(db, s, e)}" for e in exercises]
+    return [
+        f"- problem {e.label} (exercise {e.id}){f' · {practice.RUNGS[e.rung]}' if e.rung else ''}: {_workspace(db, s, e)}"
+        for e in exercises
+    ]
 
 
-def _checked(problems: list[str]) -> list[str]:
-    texts = [practice.editor_markdown(p) for p in problems if p.strip()]
-    if not texts:
-        raise ToolError("Give at least one problem.")
-    if len(texts) > 30 or any(len(t) > 20_000 for t in texts):
-        raise ToolError("At most 30 problems of up to 20,000 characters each per call.")
-    return texts
+def _practice_call(fn, *args):
+    try:
+        return fn(*args)
+    except practice.PracticeError as e:
+        raise ToolError(str(e)) from None
 
 
 @server.tool(
@@ -577,32 +631,139 @@ def _checked(problems: list[str]) -> list[str]:
         "Make a practice set in StudyBuddy: problems for the user to work on in the app (practice never counts "
         'towards progress). course: a course like "DS820", or leave out for general practice. tags: one to three '
         'short topic tags, e.g. ["induction", "proofs"]; reuse tags the user already has (list_practice_sets). '
-        "Returns a link to each problem. " + _PROBLEM_FORMAT
+        "videos: the course's videos (find_videos) to watch first, in order. Climb the ladder in order: video "
+        "(like the video's examples) → own (like the sheet exercises, each naming what it prepares_for) → exam. "
+        "Returns a link to each problem. "
+        + _PROBLEM_FORMAT
     ),
 )
-def create_practice_set(title: str, problems: list[str], course: str | None = None, tags: list[str] | None = None) -> str:
+def create_practice_set(
+    title: str, problems: list[practice.ProblemIn], course: str | None = None, tags: list[str] | None = None, videos: list[int] | None = None
+) -> str:
     with _db() as db:
-        texts = _checked(problems)
         if not title.strip() or len(title) > 256:
             raise ToolError("Give the set a title of up to 256 characters.")
         if len(tags or []) > 12:
             raise ToolError("Give at most 12 tags.")
-        s = practice.make_practice_set(db, title, _course(db, course) if course else None, texts, tags=tags, made_by="tutor")
+        s = practice.make_practice_set(db, title, _course(db, course) if course else None, [], tags=tags, made_by="tutor", commit=False)
+        try:
+            _practice_call(practice.set_videos, db, s, videos or [])
+            added = _practice_call(practice.add_tutor_problems, db, s, problems)
+        except ToolError:
+            db.rollback()
+            raise
+        db.commit()
         tagged = f", tags {', '.join(s.tags)}" if s.tags else ""
-        lines = [f"Made practice set {s.id}: “{s.title}” ({s.course.code if s.course else 'no course'}{tagged}), {len(texts)} problems:"]
-        return "\n".join(lines + _problem_lines(db, s, s.exercises) + [f"Open it: {_workspace(db, s)}"])
+        lines = [f"Made practice set {s.id}: “{s.title}” ({s.course.code if s.course else 'no course'}{tagged}), {len(added)} problems:"]
+        return "\n".join(lines + _problem_lines(db, s, added) + [f"Open it: {_workspace(db, s)}"])
 
 
 @server.tool(
     annotations=CREATES,
     description="Add problems to the end of an existing practice set (sheet_id from list_practice_sets). " + _PROBLEM_FORMAT,
 )
-def add_practice_problems(sheet_id: int, problems: list[str]) -> str:
+def add_practice_problems(sheet_id: int, problems: list[practice.ProblemIn]) -> str:
     with _db() as db:
         s = _practice_set(db, sheet_id)
-        added = practice.add_problems(s, _checked(problems))
+        added = _practice_call(practice.add_tutor_problems, db, s, problems)
         db.commit()
         return "\n".join([f"Added {len(added)} problems to “{s.title}”:"] + _problem_lines(db, s, added))
+
+
+@server.tool(annotations=WRITES)
+def revise_practice_problem(exercise_id: int, changes: practice.HelpChanges) -> str:
+    """Fix a practice problem you wrote (its text or help), e.g. after a failed check: give only
+    the fields that change. It waits for a check again afterwards."""
+    with _db() as db:
+        e = _get(db, Exercise, exercise_id)
+        _practice_call(practice.revise_problem, db, e, changes)
+        db.commit()
+        return f"Revised problem {e.label} (exercise {e.id}); it's waiting for a check again."
+
+
+@server.tool(annotations=WRITES)
+def record_practice_check(exercise_id: int, verdict: Literal["checked", "failed"], note: str) -> str:
+    """Record your check of a practice problem you did NOT write, after solving it yourself and
+    re-reading the pages it cites: "checked" only if the problem makes sense and every hint, step
+    and the answer are right (note: what you did); else "failed" with exactly what's wrong. Failed
+    help is hidden from the user until it's fixed."""
+    with _db() as db:
+        e = _get(db, Exercise, exercise_id)
+        if e.help is None:
+            raise ToolError(f"Exercise {exercise_id} has no tutor-written help to check.")
+        _practice_call(practice.record_check, e.help, verdict, note)
+        db.commit()
+        return f"Problem {e.label} (exercise {e.id}): {verdict}."
+
+
+@server.tool(annotations=READ_ONLY)
+def sheet_topics(sheet_id: int) -> str:
+    """Which notes topics an exercise sheet practises (by textbook section, else the sheet's week's
+    lectures), with each exercise's status, so practice can be made per topic."""
+    with _db() as db:
+        s = _get(db, Sheet, sheet_id)
+        if s.course is None or s.kind == "practice":
+            raise ToolError(f"Sheet {sheet_id} isn't a course's exercise sheet.")
+        policy = _policy(s)
+        if s.ai_policy == "no_ai" and s.kind in GRADED_KINDS:
+            return policy
+        if not s.exercises:
+            return f"“{s.title}” isn't split into exercises yet (add_exercises), so its topics aren't known."
+        groups = notes.sheet_topics(db, s)
+        db.commit()  # keep the sections looked up in the book
+        lines = [f"“{s.title}” ({s.course.code}, sheet {s.id}) practises:"] + ([policy] if policy else [])
+        for topic, section, guessed, exercises in groups:
+            name = f"topic {topic.id} “{topic.title}” (sections {', '.join(topic.sections) or 'none'})" if topic else (
+                f"no notes topic yet (section {section})" if section else "no notes topic yet (not a textbook exercise)"
+            )
+            if guessed:
+                name += " — only a guess from the week's lectures (not textbook exercises): read them to be sure"
+            lines.append(f"- {name}:")
+            lines += [f"    {e.label} (exercise {e.id}){' (optional)' if e.optional else ''}: {_status(e.status, e.confidence)}" for e in exercises]
+        return "\n".join(lines)
+
+
+@server.tool(annotations=WRITES)
+def set_watch_first(sheet_id: int, video_ids: list[int]) -> str:
+    """Set the videos to watch before a practice set (ids from find_videos, in order; [] for none)."""
+    with _db() as db:
+        s = _practice_set(db, sheet_id)
+        _practice_call(practice.set_videos, db, s, video_ids)
+        db.commit()
+        return f"“{s.title}” now starts with {len(s.videos)} video{'' if len(s.videos) == 1 else 's'}."
+
+
+@server.tool(annotations=READ_ONLY)
+def find_videos(course: str, sections: list[str] | None = None) -> str:
+    """The course's videos (a YouTube series that follows the textbook), with ids and textbook
+    sections. sections: e.g. ["1.5", "2.3"] for only those (a chapter like "5" covers 5.1, 5.2, …).
+    Read what a video shows with video_transcript before building practice on it."""
+    with _db() as db:
+        c = _course(db, course)
+        found = db.scalars(select(Video).where(Video.course_id == c.id).order_by(Video.series, Video.number)).all()
+        if sections:
+            found = [v for v in found if videos.in_sections(v, sections)]
+        if not found:
+            return f"No videos for {c.code}" + (f" on sections {', '.join(sections)}." if sections else ".")
+        lines = [f"Videos for {c.code}:"]
+        lines += [f"- video {v.id}: “{v.title}” ({v.series} #{v.number}, section {v.section or '?'})"
+                  f"{' · transcript read before' if v.transcript is not None else ''}" for v in found]
+        return "\n".join(lines)
+
+
+@server.tool(annotations=READ_ONLY)
+def video_transcript(video_id: int) -> str:
+    """What a video says, with timestamps ([m:ss]), so practice can follow its examples. Fetched
+    from YouTube the first time (captions may be automatic: symbols come out as words)."""
+    with _db() as db:
+        v = _get(db, Video, video_id)
+        try:
+            chunks = videos.transcript(db, v)
+        except videos.VideoError as e:
+            raise ToolError(str(e)) from None
+        db.commit()
+        head = f"“{v.title}” (video {v.id}, section {v.section or '?'}) · https://www.youtube.com/watch?v={v.youtube_id}"
+        return "\n".join([head] + [f"[{videos.clock(at)}] {text}" for at, text in chunks])
 
 
 @server.tool(annotations=READ_ONLY)
@@ -818,16 +979,84 @@ def help_with_exercise(course: str, exercise: str) -> str:
     )
 
 
+# How a practice set is built, shared by the two practice prompts.
+_LADDER = (
+    "create_practice_set built around the videos, in the course's language and notation. I don't learn from "
+    "explanations to read (the lectures don't work for me either), so no 'The idea' texts, no fill-in-the-gaps "
+    "and no true/false or multiple choice:\n"
+    "   - Find the videos for the topic's textbook sections (find_videos) and read their transcripts "
+    "(video_transcript). Pass the 1-3 that teach exactly what the problems need as videos (watch first).\n"
+    "   - 2-3 'video' problems: like the examples the video works through (same kind, other numbers or "
+    "sentences), each with video_id and video_at (the second where that example starts), so I can rewatch it.\n"
+    "   - 2-3 'own' problems: like the sheet exercises I haven't mastered, but not the same ones; prepares_for "
+    "names those exercises, so I see which sheet exercise I'm getting ready for.\n"
+    "   - 1 'exam': like an exam question.\n"
+    "   Every problem has 'What is this asking?' (asking): the question in everyday words, what each symbol or "
+    "name stands for, and what a finished answer looks like (its shape, never its content). Plus 1-3 hints "
+    "(mildest first, never giving it away), the full solution as steps (each saying why it's allowed), the short "
+    "answer, the exact course pages it builds on, and the notes topic if there is one. Give every part whose "
+    "answer is a formula or a number an answer box. Work every solution out yourself and double-check it. Tag "
+    "the set with the topic (reuse my tags from list_practice_sets if one fits)."
+)
+_AFTER = (
+    "Give me the link, and remind me to open a NEW chat and run 'Check practice' so the solutions are "
+    "checked before I rely on them. When I've worked on them, I'll ask you to check my answers."
+)
+
+
 @server.prompt(title="Practice a topic")
 def practice_topic(topic: str, course: str = "") -> str:
-    """Get a set of practice problems in StudyBuddy, e.g. topic "proof by induction", course "DS820"."""
+    """Get a practice ladder in StudyBuddy, e.g. topic "nested quantifiers", course "DS820"."""
     where = f" for {course}" if course else ""
     return (
-        f"Make me a practice set{where} on {topic}. First look at how the course material covers it "
-        "(search_material, the relevant lecture pages), then use create_practice_set: 5 problems from easy "
-        "to hard, in the course's language and notation, no solutions, tagged with the topic (reuse my tags "
-        "from list_practice_sets if one fits). Give me the link. When I've worked "
-        "on them, I'll ask you to check my answers."
+        f"Make me a practice set{where} on {topic}. I find the lectures hard to follow; videos work better for me. "
+        "Work like this:\n"
+        "1. Look at how the course teaches it: the notes (notes_overview, get_topic), the lecture pages "
+        "(search_material, read_pages) and the sheet exercises on it (list_sheets, get_sheet). See which of those "
+        "I found hard (done with hints or a solution, or still in progress) and aim at that.\n"
+        f"2. {_LADDER}\n"
+        f"3. {_AFTER}"
+    )
+
+
+@server.prompt(title="Practice a sheet")
+def practice_sheet(course: str, sheet: str) -> str:
+    """Practice sets for the topics on one exercise sheet, e.g. course "DS820", sheet "3"."""
+    return (
+        f"Make me practice for {course} exercise sheet {sheet}: one practice set per topic it covers. I find the "
+        "lectures hard to follow; videos work better for me. Work like this:\n"
+        f"1. Find the sheet with list_sheets (\"{course}\", which \"all\"), then call sheet_topics on it: it says which "
+        "notes topics the sheet's exercises belong to and how I did on each. If it says the sheet is graded work, "
+        "follow its rule and never make practice that answers its questions.\n"
+        "2. Tell me the topics you found and which ones you'll make sets for, then go on without waiting. Skip a "
+        "topic only if list_practice_sets shows I already have a set on it; say so.\n"
+        "3. For each topic, read the notes (get_topic), the lecture pages it builds on (read_pages) and the sheet's "
+        "exercises on it (get_sheet, find_in_book). Aim at the exercises I found hard (done with hints or a "
+        "solution, still in progress, or not started) and the ideas they need. New problems only: never the "
+        "sheet's own exercises or their solutions.\n"
+        f"4. For each topic, {_LADDER} Title each set “Sheet {sheet}: <topic>”.\n"
+        f"5. {_AFTER}"
+    )
+
+
+@server.prompt(title="Check practice")
+def check_practice(course: str = "") -> str:
+    """Check the tutor's practice problems that are waiting for a check (use a new chat)."""
+    where = f" for {course}" if course else ""
+    return (
+        f"Check my practice sets{where} that have problems waiting for a check. You didn't write them: check "
+        "them like a strict examiner.\n"
+        "1. list_practice_sets, then get_sheet on each set made by the tutor; it shows every problem's hints, "
+        "steps and answer and whether it waits for a check.\n"
+        "2. For each waiting problem: solve it yourself first, without looking at the steps. Then re-read the "
+        "pages it cites (read_pages). Check that the problem makes sense and can be solved with what the course "
+        "has taught by then, that every step is right and says correctly why it's allowed, that the hints don't "
+        "give it away, that 'What is this asking?' is right and gives nothing away, that a problem following a "
+        "video matches what the video shows at that time (video_transcript), that every answer box's answer is right (and that "
+        "'no ¬ in front' is set where the problem asks for it), and that the notation matches the course.\n"
+        "3. record_practice_check: 'checked' only if everything is right, saying what you did; otherwise "
+        "'failed', saying exactly what's wrong. Don't fix problems yourself.\n"
+        "At the end, tell me how many passed and what failed."
     )
 
 

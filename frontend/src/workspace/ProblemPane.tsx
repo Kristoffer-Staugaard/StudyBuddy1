@@ -6,10 +6,13 @@ import { useEffect, useRef, useState } from "react";
 
 import { api, type Exercise, type Sheet } from "../api";
 import { NotesEditor } from "./NotesEditor";
+import { NotesView } from "./NotesView";
+import { PracticeHelp, RungLine } from "./PracticeHelp";
 
 const SAVE_AFTER_MS = 600;
 
-export function ProblemPane({ exercise, sheetId, noun = "Problem" }: { exercise: Exercise; sheetId: number; noun?: "Problem" | "Question" }) {
+export function ProblemPane(props: { exercise: Exercise; sheetId: number; slug: string; noun?: "Problem" | "Question" }) {
+  const { exercise, sheetId, slug, noun = "Problem" } = props;
   const queryClient = useQueryClient();
   const pending = useRef<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -54,21 +57,30 @@ export function ProblemPane({ exercise, sheetId, noun = "Problem" }: { exercise:
           {noun} {exercise.label}
         </h2>
         <span className={`text-xs ${state === "error" ? "text-rose-600" : "text-zinc-500"}`}>
-          {state === "error" ? `Not saved: ${error}` : state === "saving" ? "Saving…" : exercise.prompt_md || pending.current ? "Saved" : ""}
+          {state === "error" ? `Not saved: ${error}` : state === "saving" ? "Saving…" : !exercise.rung && (exercise.prompt_md || pending.current) ? "Saved" : ""}
         </span>
       </div>
-      <NotesEditor
-        markdown={exercise.prompt_md}
-        placeholder={`Write or paste the ${noun.toLowerCase()} here: text, equations, code, or a screenshot (⌘V)…`}
-        label={`${noun} ${exercise.label}`}
-        onImage={async (file) => (await api.uploadProblemImage(exercise.id, file)).url}
-        onChange={(text) => {
-          pending.current = text;
-          setState("saving");
-          window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(() => void save.current(), SAVE_AFTER_MS);
-        }}
-      />
+      {exercise.rung ? (
+        // The tutor's problem: read it, don't edit it (your work goes in the answer on the right).
+        <>
+          <RungLine rung={exercise.rung} />
+          <NotesView markdown={exercise.prompt_md} />
+        </>
+      ) : (
+        <NotesEditor
+          markdown={exercise.prompt_md}
+          placeholder={`Write or paste the ${noun.toLowerCase()} here: text, equations, code, or a screenshot (⌘V)…`}
+          label={`${noun} ${exercise.label}`}
+          onImage={async (file) => (await api.uploadProblemImage(exercise.id, file)).url}
+          onChange={(text) => {
+            pending.current = text;
+            setState("saving");
+            window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(() => void save.current(), SAVE_AFTER_MS);
+          }}
+        />
+      )}
+      {exercise.rung && <PracticeHelp exerciseId={exercise.id} slug={slug} />}
     </div>
   );
 }
