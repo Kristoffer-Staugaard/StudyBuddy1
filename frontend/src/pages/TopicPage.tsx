@@ -134,15 +134,16 @@ export function TopicPage() {
         rows.length === 0 ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-zinc-400">No cheat-sheet rows in this topic yet.</p>
-            <CheatSheetTable rows={[]} slug={slug!} approvedOnly={approvedOnly} topicId={t.id} />
+            <CheatSheetTable rows={[]} slug={slug!} approvedOnly={approvedOnly} topicId={t.id} code={t.from_sheets} />
           </div>
         ) : (
           <>
             <p className="no-print text-[13px] text-zinc-400">
-              <span className="text-emerald-300">✓</span> means checked: the row matches the page named next to it, and for logic StudyBuddy’s own truth table
-              agrees. Rows that aren’t checked yet, or failed, are never printed.
+              <span className="text-emerald-300">✓</span> means checked: the row matches the page named next to it,{" "}
+              {t.from_sheets ? "and its code was run and does what it says" : "and for logic StudyBuddy’s own truth table agrees"}. Rows that aren’t checked yet,
+              or failed, are never printed.
             </p>
-            <CheatSheetTable rows={rows} slug={slug!} approvedOnly={approvedOnly} topicId={t.id} />
+            <CheatSheetTable rows={rows} slug={slug!} approvedOnly={approvedOnly} topicId={t.id} code={t.from_sheets} />
           </>
         )
       ) : (

@@ -88,7 +88,7 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
     <>
       {missing.length > 0 && (
         <Strip tone="amber">
-          {missingText(missing.map((l) => l.title).reverse())}{" "}
+          {missingText(missing.map((l) => (notes.from_sheets ? l.title.split(":")[0] : l.title)).reverse(), notes.from_sheets ? "sheets" : "lectures")}{" "}
           In Claude Desktop: + → StudyBuddy → <b>Make notes for new lectures</b> (course {course.code}).
         </Strip>
       )}
@@ -132,8 +132,10 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
           </h2>
           {notes.topics.length === 0 ? (
             <p className="rounded-xl border border-dashed border-zinc-800 bg-[#10151c] px-5 py-[18px] text-sm text-zinc-400">
-              No notes for {course.code} yet. In Claude Desktop: + → StudyBuddy → Make notes for new lectures. The tutor reads your lectures and writes
-              the topics here, citing the pages; a second chat then checks them.
+              No notes for {course.code} yet. In Claude Desktop: + → StudyBuddy → Make notes for new lectures.{" "}
+              {notes.from_sheets
+                ? "With no lectures, the tutor collects the concepts your exercise sheets practise, explains them from the textbook, runs every code example, and writes the topics here; a second chat then checks them."
+                : "The tutor reads your lectures and writes the topics here, citing the pages; a second chat then checks them."}
             </p>
           ) : topics.length === 0 ? (
             <p className="text-sm text-zinc-400">No topic matches “{search}”.</p>
@@ -177,7 +179,7 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
         <aside className="flex min-w-0 flex-[1_1_280px] flex-col gap-4" aria-label="Lectures and labels">
           {notes.lectures.length > 0 && (
             <section className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-[18px] py-4">
-              <h2 className="text-[15px] font-semibold">Lectures</h2>
+              <h2 className="text-[15px] font-semibold">{notes.from_sheets ? "Exercise sheets" : "Lectures"}</h2>
               {(allLectures ? notes.lectures : notes.lectures.slice(0, 5)).map((l) => {
                 const week = sem.weeks.find((w) => w.start === l.week_start)?.iso_week;
                 return (
@@ -214,8 +216,10 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
           <section className="flex flex-col gap-[9px] rounded-xl border border-zinc-800 bg-zinc-900 px-[18px] py-4 text-[13px] text-zinc-300">
             <h2 className="text-[15px] font-semibold text-zinc-100">What the labels mean</h2>
             <p>
-              <span className="text-emerald-300">✓ Checked</span>: a second tutor chat re-read the slide or book page it names and confirmed every claim. For
-              logic, StudyBuddy also works out the truth table itself.
+              <span className="text-emerald-300">✓ Checked</span>:{" "}
+              {notes.from_sheets
+                ? "a second tutor chat re-read the sheet or book page it names, ran its code, and confirmed every claim."
+                : "a second tutor chat re-read the slide or book page it names and confirmed every claim. For logic, StudyBuddy also works out the truth table itself."}
             </p>
             <p>
               <span className="text-amber-300">Waiting for a check</span>: written, not checked yet.
@@ -226,9 +230,11 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
             <p>
               <span className="text-rose-300">Failed a check</span>: something didn’t match the source. Kept off the cheat sheet until it’s fixed.
             </p>
-            <p>
-              <span className="text-zinc-100">Exercises: 4 of 4 done</span>: the exercises on your sheets about this topic, matched by textbook section.
-            </p>
+            {!notes.from_sheets && (
+              <p>
+                <span className="text-zinc-100">Exercises: 4 of 4 done</span>: the exercises on your sheets about this topic, matched by textbook section.
+              </p>
+            )}
           </section>
         </aside>
       </div>
@@ -246,10 +252,10 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 /** "Lecture 9 has no notes yet." · "Lectures 8 and 9 …" · "10 lectures have no notes yet, from Lecture 1 to Lecture 9." */
-function missingText(titles: string[]): string {
+function missingText(titles: string[], what: "lectures" | "sheets"): string {
   if (titles.length === 1) return `${titles[0]} has no notes yet.`;
   if (titles.length <= 3) return `${titles.slice(0, -1).join(", ")} and ${titles.at(-1)} have no notes yet.`;
-  return `${titles.length} lectures have no notes yet, from ${titles[0]} to ${titles.at(-1)}.`;
+  return `${titles.length} ${what} have no notes yet, from ${titles[0]} to ${titles.at(-1)}.`;
 }
 
 function Strip({ tone, children }: { tone: "amber" | "blue"; children: ReactNode }) {

@@ -6,6 +6,8 @@ Nothing false may end up in them, so the rules are enforced here rather than lef
 - a second tutor chat re-reads the pages and records a check; until then a block is "unchecked";
 - any propositional-logic claim (≡, ≢) is verified by truth table, and a tutor block that fails
   is refused;
+- a programming course without lectures takes its notes from its exercise sheets, and its
+  cheat-sheet rules are Python code (from_sheets);
 - the tutor only adds: it can never change a block you wrote or edited.
 """
 
@@ -135,12 +137,32 @@ def describe_sources(db: Session, sources: list[dict]) -> str:
     return "; ".join(parts)
 
 
+# --- Programming courses ------------------------------------------------------------------
+
+
+def from_sheets(db: Session, course: Course) -> bool:
+    """A programming course with no lectures (DS830): its notes come from the concepts its exercise
+    sheets practise, and its cheat-sheet rules are Python code rather than LaTeX."""
+    if "python" not in (course.editors or []):
+        return False
+    lectures = db.scalar(select(func.count()).select_from(Material).where(Material.course_id == course.id, Material.kind == "lecture"))
+    return lectures == 0
+
+
+def notes_kind(db: Session, course: Course) -> str:
+    """The kind of material a course's notes are made from: "lecture", or "sheet" (from_sheets)."""
+    return "sheet" if from_sheets(db, course) else "lecture"
+
+
 # --- Truth tables -------------------------------------------------------------------------
 
 
-def apply_truth_table(block: NoteBlock) -> truth_table.Verdict:
-    """Check the block's logic: a row's rule, or the $…$ maths in a concept note."""
-    if block.kind == "cheat":
+def apply_truth_table(block: NoteBlock, code: bool = False) -> truth_table.Verdict:
+    """Check the block's logic: a row's rule, or the $…$ maths in a concept note. Code notes
+    (code=True) have no logic to check: their examples are run instead."""
+    if code:
+        verdict = truth_table.Verdict(status=None, checked=[], problems=[])
+    elif block.kind == "cheat":
         verdict = truth_table.check_text(block.rule_md)
     else:
         verdict = truth_table.check_text(block.body_md, math_only=True)
@@ -218,6 +240,7 @@ def add_notes(db: Session, topic: Topic, notes: list[NoteIn], from_material: Mat
     if from_material is not None and from_material.course_id != course.id:
         raise NoteError(f"Material {from_material.id} isn't one of {course.code}'s lectures.")
     sort = max((b.sort for b in topic.blocks), default=0)
+    code = from_sheets(db, course)
     blocks = []
     for note in notes:
         _validate(note)
@@ -228,7 +251,7 @@ def add_notes(db: Session, topic: Topic, notes: list[NoteIn], from_material: Mat
             exercise_ids=_check_exercises(db, course, note.exercise_ids), made_by="tutor",
             from_material=from_material, sort=sort,
         )
-        _refuse_wrong(block, apply_truth_table(block))
+        _refuse_wrong(block, apply_truth_table(block, code))
         blocks.append(block)
     topic.blocks.extend(blocks)
     return blocks
@@ -253,7 +276,7 @@ def revise_note(db: Session, block: NoteBlock, changes: NoteChanges) -> None:
     if changes.sources is not None:
         block.sources = checked_sources(db, block.topic.course, changes.sources)
     _validate(block)
-    _refuse_wrong(block, apply_truth_table(block))
+    _refuse_wrong(block, apply_truth_table(block, from_sheets(db, block.topic.course)))
     block.check_status, block.check_note, block.checked_at = "unchecked", "", None
     block.approved_at = None
     block.updated_at = _now()
@@ -277,10 +300,11 @@ _GAPS = re.compile(r"\s*\(with gaps to fill in\)\s*$", re.I)
 def lectures_without_notes(db: Session, course: Course, today: date) -> list[Material]:
     """The course's lectures until this week that the tutor hasn't made notes from, oldest first
     (slides published ahead aren't missing yet). A "with gaps to fill in" copy of a lecture that's
-    also there in full is the same lecture: only the full one counts."""
+    also there in full is the same lecture: only the full one counts. For a course whose notes
+    come from its exercise sheets (from_sheets), its sheets instead."""
     lectures = db.scalars(
         select(Material)
-        .where(Material.course_id == course.id, Material.kind == "lecture", Material.week_start <= monday_of(today))
+        .where(Material.course_id == course.id, Material.kind == notes_kind(db, course), Material.week_start <= monday_of(today))
         .order_by(Material.week_start, Material.title)
     ).all()
     done = set(db.scalars(select(LectureNotes.material_id)))
@@ -292,8 +316,9 @@ def lectures_without_notes(db: Session, course: Course, today: date) -> list[Mat
 
 
 def finish_lecture(db: Session, material: Material, summary: str) -> None:
-    if material.kind != "lecture":
-        raise NoteError(f"“{material.title}” isn't a lecture.")
+    kind = notes_kind(db, material.course)
+    if material.kind != kind:
+        raise NoteError(f"“{material.title}” isn't one of the {kind}s {material.course.code}'s notes are made from.")
     row = db.get(LectureNotes, material.id) or LectureNotes(material_id=material.id)
     row.summary, row.done_at = summary.strip(), _now()
     db.add(row)
@@ -357,7 +382,8 @@ def _lectures_of(db: Session, topic: Topic) -> list[Material]:
     for b in topic.blocks:
         ids.update(s["material_id"] for s in b.sources)
     found = [db.get(Material, i) for i in ids]
-    return sorted((m for m in found if m is not None and m.kind == "lecture"), key=lambda m: (m.week_start, m.title))
+    kind = notes_kind(db, topic.course)
+    return sorted((m for m in found if m is not None and m.kind == kind), key=lambda m: (m.week_start, m.title))
 
 
 def _summary(db: Session, topic: Topic, exercises: list[Exercise]) -> dict:
@@ -385,7 +411,8 @@ def _source_out(db: Session, source: dict) -> NoteSourceOut | None:
 
 def block_out(db: Session, b: NoteBlock) -> NoteBlockOut:
     return NoteBlockOut(
-        id=b.id, kind=b.kind, heading=b.heading, body_md=b.body_md, rule_md=b.rule_md, section=b.section,
+        id=b.id, kind=b.kind, heading=b.heading, body_md=b.body_md, rule_md=b.rule_md,
+        rule_lang="python" if from_sheets(db, b.topic.course) else "latex", section=b.section,
         sources=[out for s in b.sources if (out := _source_out(db, s))], exercise_ids=b.exercise_ids, made_by=b.made_by,
         from_lecture=b.from_material.title if b.from_material else None, check_status=b.check_status,
         check_note=b.check_note, truth_table=b.truth_table, truth_table_note=b.truth_table_note,
@@ -419,7 +446,7 @@ def course_notes(course_id: int, today: date | None = None, db: Session = Depend
     done = {row.material_id: row for row in db.scalars(select(LectureNotes))}
     waiting_ids = {m.id for m in lectures_without_notes(db, course, today or date.today())}
     lectures = db.scalars(
-        select(Material).where(Material.course_id == course.id, Material.kind == "lecture").order_by(Material.week_start.desc(), Material.title.desc())
+        select(Material).where(Material.course_id == course.id, Material.kind == notes_kind(db, course)).order_by(Material.week_start.desc(), Material.title.desc())
     ).all()
     entries = []
     for m in lectures:
@@ -431,7 +458,10 @@ def course_notes(course_id: int, today: date | None = None, db: Session = Depend
             summary=done[m.id].summary if m.id in done else "",
             added_to=[t.title for t in touched], new_topics=[t.title for t in touched if first_lecture.get(t.id) == m.id],
         ))
-    return CourseNotesOut(course_id=course.id, topics=summaries, lectures=entries, waiting=sum(t.waiting for t in summaries))
+    return CourseNotesOut(
+        course_id=course.id, from_sheets=from_sheets(db, course), topics=summaries, lectures=entries,
+        waiting=sum(t.waiting for t in summaries),
+    )
 
 
 @router.get("/courses/{course_id}/cheat-sheet", response_model=list[CheatSheetTopicOut])
@@ -505,7 +535,8 @@ def get_topic(topic_id: int, db: Session = Depends(get_session)):
     exercises = topic_exercises(db, topic)
     db.commit()  # keep the sections looked up in the book
     return TopicOut(
-        **_summary(db, topic, exercises), course_id=topic.course_id, edited_by_user=topic.edited_by_user,
+        **_summary(db, topic, exercises), course_id=topic.course_id, from_sheets=from_sheets(db, topic.course),
+        edited_by_user=topic.edited_by_user,
         exercises=[NoteExerciseOut(id=e.id, label=e.label, sheet_id=e.sheet_id, status=e.status, confidence=e.confidence, optional=e.optional) for e in exercises],
         note_blocks=[block_out(db, b) for b in topic.blocks],
     )
@@ -545,7 +576,7 @@ def add_own_block(topic_id: int, body: NoteBlockIn, db: Session = Depends(get_se
         _validate(block)
     except NoteError as e:
         raise HTTPException(422, str(e)) from None
-    apply_truth_table(block)
+    apply_truth_table(block, from_sheets(db, topic.course))
     topic.blocks.append(block)
     db.commit()
     return block_out(db, block)
@@ -563,7 +594,7 @@ def edit_block(block_id: int, body: NoteBlockUpdate, db: Session = Depends(get_s
         block.edited_by_user = True
     block.approved_at = block.approved_at or _now()
     block.updated_at = _now()
-    apply_truth_table(block)
+    apply_truth_table(block, from_sheets(db, block.topic.course))
     db.commit()
     return block_out(db, block)
 

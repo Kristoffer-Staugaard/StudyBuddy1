@@ -8,6 +8,7 @@ import { Link } from "react-router";
 import { api, type NoteBlock } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
+import { CodeRule, InlineCode } from "./CodeRule";
 import { InlineMath, MathRule } from "./Math";
 import { useNotesRefresh } from "./NoteBlockCard";
 import { sourceLabel } from "./noteLabels";
@@ -52,8 +53,11 @@ function bySection(rows: NoteBlock[]): [string, NoteBlock[]][] {
 
 const CELL = "px-3 py-2 align-top";
 
-export function CheatSheetTable(props: { rows: NoteBlock[]; slug: string; approvedOnly: boolean; topicId?: number }) {
+/** code: a programming course's sheet, whose rules are Python code (rows say so themselves; an
+ * empty topic needs telling, for its first row). */
+export function CheatSheetTable(props: { rows: NoteBlock[]; slug: string; approvedOnly: boolean; topicId?: number; code?: boolean }) {
   const { rows, slug, approvedOnly, topicId } = props;
+  const code = props.code ?? rows.some((r) => r.rule_lang === "python");
   const [adding, setAdding] = useState(false);
   const sections = bySection(rows);
   const names = sections.map(([name]) => name);
@@ -77,7 +81,7 @@ export function CheatSheetTable(props: { rows: NoteBlock[]; slug: string; approv
             <thead>
               <tr className="text-left text-xs text-zinc-500">
                 <th className={`${CELL} pl-4 font-medium`}>Name</th>
-                <th className={`${CELL} font-medium`}>Rule</th>
+                <th className={`${CELL} font-medium`}>{code ? "Code" : "Rule"}</th>
                 <th className={`${CELL} font-medium`}>What it lets you do</th>
                 <th className={`${CELL} no-print pr-4 text-right font-medium`}>Checked against</th>
               </tr>
@@ -92,7 +96,7 @@ export function CheatSheetTable(props: { rows: NoteBlock[]; slug: string; approv
       ))}
       {topicId !== undefined &&
         (adding ? (
-          <RowForm topicId={topicId} sections={names} onDone={() => setAdding(false)} />
+          <RowForm topicId={topicId} sections={names} code={code} onDone={() => setAdding(false)} />
         ) : (
           <button onClick={() => setAdding(true)} className="no-print self-start rounded-lg border border-dashed border-zinc-600 px-3.5 py-1.5 text-sm text-zinc-300 hover:border-zinc-400">
             + Add a row you’ve proved yourself
@@ -123,7 +127,7 @@ function CheatRow({ row: r, slug, printed, sections }: { row: NoteBlock; slug: s
     return (
       <tr className="border-t border-zinc-800">
         <td colSpan={4} className="p-3">
-          <RowForm row={r} sections={sections} onDone={() => setEditing(false)} />
+          <RowForm row={r} sections={sections} code={r.rule_lang === "python"} onDone={() => setEditing(false)} />
         </td>
       </tr>
     );
@@ -140,19 +144,17 @@ function CheatRow({ row: r, slug, printed, sections }: { row: NoteBlock; slug: s
           </Link>
         </span>
       ))}
-      {r.sources.length > 0 && r.sources.every((s) => s.kind !== "lecture") && <span className="text-zinc-500">not in the lectures</span>}
+      {r.rule_lang === "latex" && r.sources.length > 0 && r.sources.every((s) => s.kind !== "lecture") && (
+        <span className="text-zinc-500">not in the lectures</span>
+      )}
     </span>
   );
 
   return (
     <tr id={`block-${r.id}`} className={`scroll-mt-4 border-t border-zinc-800 ${printed ? "" : "no-print"} ${tutors && r.check_status === "checked" && !r.approved ? "bg-[#13213a]/40" : ""}`}>
       <td className={`${CELL} pl-4`}>{r.heading}</td>
-      <td className={`${CELL} text-[15px]`}>
-        <MathRule latex={r.rule_md} />
-      </td>
-      <td className={`${CELL} text-zinc-300`}>
-        <InlineMath text={r.body_md} />
-      </td>
+      <td className={`${CELL} text-[15px]`}>{r.rule_lang === "python" ? <CodeRule code={r.rule_md} /> : <MathRule latex={r.rule_md} />}</td>
+      <td className={`${CELL} text-zinc-300`}>{r.rule_lang === "python" ? <InlineCode text={r.body_md} /> : <InlineMath text={r.body_md} />}</td>
       <td className={`${CELL} no-print pr-4 text-right text-xs`}>
         <span className="flex flex-col items-end gap-1">
           {tutors ? (
@@ -205,8 +207,8 @@ function CheatRow({ row: r, slug, printed, sections }: { row: NoteBlock; slug: s
 }
 
 /** Adding a row you've proved yourself, or editing a row (which makes it yours). */
-function RowForm(props: { row?: NoteBlock; topicId?: number; sections: string[]; onDone: () => void }) {
-  const { row, topicId, sections, onDone } = props;
+function RowForm(props: { row?: NoteBlock; topicId?: number; sections: string[]; code: boolean; onDone: () => void }) {
+  const { row, topicId, sections, code, onDone } = props;
   const refresh = useNotesRefresh();
   const [section, setSection] = useState(row?.section ?? sections.at(-1) ?? "");
   const [heading, setHeading] = useState(row?.heading ?? "");
@@ -251,22 +253,35 @@ function RowForm(props: { row?: NoteBlock; topicId?: number; sections: string[];
           <input className={inputClass} value={heading} onChange={(e) => setHeading(e.target.value)} placeholder="e.g. Exportation" autoFocus />
         </label>
       </div>
-      <label className="flex flex-col gap-1 text-xs text-zinc-400">
-        Rule, in LaTeX (use \equiv for ≡ and \not\equiv for ≢)
-        <input className={`${inputClass} font-mono`} value={rule} onChange={(e) => setRule(e.target.value)} placeholder="(p \land q) \to r \equiv p \to (q \to r)" />
-      </label>
+      {code ? (
+        <label className="flex flex-col gap-1 text-xs text-zinc-400">
+          Code (Python)
+          <textarea
+            className={`${inputClass} min-h-16 font-mono`}
+            value={rule}
+            onChange={(e) => setRule(e.target.value)}
+            placeholder="xs[start:stop:step]"
+            rows={Math.min(8, rule.split("\n").length + 1)}
+          />
+        </label>
+      ) : (
+        <label className="flex flex-col gap-1 text-xs text-zinc-400">
+          Rule, in LaTeX (use \equiv for ≡ and \not\equiv for ≢)
+          <input className={`${inputClass} font-mono`} value={rule} onChange={(e) => setRule(e.target.value)} placeholder="(p \land q) \to r \equiv p \to (q \to r)" />
+        </label>
+      )}
       {rule.trim() && (
-        <div className="rounded-md bg-[#0f131a] px-3 py-2 text-[15px]">
-          <MathRule latex={rule} />
-        </div>
+        <div className="rounded-md bg-[#0f131a] px-3 py-2 text-[15px]">{code ? <CodeRule code={rule} /> : <MathRule latex={rule} />}</div>
       )}
       <label className="flex flex-col gap-1 text-xs text-zinc-400">
         What it lets you do
         <input className={inputClass} value={use} onChange={(e) => setUse(e.target.value)} placeholder="One sentence on how you use it" />
       </label>
-      <p className="text-[13px] text-zinc-400">
-        StudyBuddy checks the rule with a truth table when you save{tutors ? ". Saving makes this row yours: the tutor won’t change it again." : "."}
-      </p>
+      {(!code || tutors) && (
+        <p className="text-[13px] text-zinc-400">
+          {code ? "Saving makes this row yours: the tutor won’t change it again." : `StudyBuddy checks the rule with a truth table when you save${tutors ? ". Saving makes this row yours: the tutor won’t change it again." : "."}`}
+        </p>
+      )}
       <div className="flex items-center justify-end gap-2">
         {error && <span className="mr-auto text-[13px] text-rose-300">{error}</span>}
         <button type="button" onClick={onDone} className="rounded-md px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800">

@@ -76,7 +76,7 @@ async def test_tools_are_listed(api):
         "read_pages", "get_my_work", "update_exercise", "add_exercises", "find_in_book",
         "create_practice_set", "add_practice_problems", "list_practice_sets",
         "notes_overview", "get_topic", "create_topic", "update_topic", "add_notes", "revise_note",
-        "record_check", "finish_lecture",
+        "record_check", "finish_lecture", "run_python",
     }
 
 

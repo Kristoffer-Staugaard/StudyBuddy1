@@ -145,3 +145,46 @@ async def test_the_prompts_ask_for_sources_and_a_separate_check(api):
     assert "cite the exact pages" in make and "NEW chat" in make and "Check new notes" in make
     assert "No 'Watch out'" in make
     assert "You didn't write them" in check and "re-read every page" in check and "record_check" in check
+
+
+async def test_a_programming_course_without_lectures_takes_notes_from_its_sheets(api):
+    from studybuddy.db import get_session
+    from studybuddy.main import app
+    from studybuddy.models import Course
+
+    db = app.dependency_overrides[get_session]()  # the web app's session, so it sees the change too
+    db.scalar(select(Course).where(Course.code == "DS827")).editors = ["python"]
+    db.commit()
+    sheet = add_pdf(api, "DS827", "sheet", "Exercise set 4: Lists", ["slicing xs[1:3]", "comprehensions"])
+    async with Client(mcp_server.server) as tutor:
+        overview = texts(await call(tutor, "notes_overview", {"course": "DS827"}))
+        assert "Programming course without lectures" in overview
+        assert f"Exercise sheets without notes yet (oldest first):\n  - material {sheet['id']}" in overview
+
+        made = texts(await call(tutor, "create_topic", {"course": "DS827", "title": "Lists: slicing", "summary": "", "sections": []}))
+        topic_id = int(made.split("topic ")[1].split(" ")[0])
+        # Python, not LaTeX: no truth table, even where it looks like logic.
+        added = texts(await call(tutor, "add_notes", {"topic_id": topic_id, "from_lecture": sheet["id"], "blocks": [
+            {"kind": "cheat", "heading": "Take a part of a list", "section": "Slicing", "rule": "xs[start:stop:step]",
+             "body": "Elements from `start` up to (not including) `stop`.", "sources": [{"material_id": sheet["id"], "pages": "1"}]},
+            {"kind": "cheat", "heading": "Negate both", "section": "Booleans", "rule": "not (a and b) == (not a and not b)",
+             "body": "Looks like logic, but it's code.", "sources": [{"material_id": sheet["id"], "pages": "2"}]},
+        ]}))
+        assert "Added 2 blocks" in added and "truth table" not in added
+
+        done = texts(await call(tutor, "finish_lecture", {"material_id": sheet["id"], "summary": "Lists."}))
+        assert "0 exercise sheets of DS827 still without notes" in done
+
+    notes = api.get(f"/api/courses/{api.get('/api/topics/' + str(topic_id)).json()['course_id']}/notes").json()
+    assert notes["from_sheets"] and notes["lectures"][0]["done"] and notes["lectures"][0]["added_to"] == ["Lists: slicing"]
+    topic = api.get(f"/api/topics/{topic_id}").json()
+    assert topic["from_sheets"] and topic["lectures"][0]["title"] == "Exercise set 4: Lists"
+    assert {b["rule_lang"] for b in topic["note_blocks"]} == {"python"}
+
+
+async def test_run_python_shows_output_errors_and_input():
+    async with Client(mcp_server.server) as tutor:
+        ran = texts(await call(tutor, "run_python", {"code": "print(type(9 ** 0.5), 7 // 2)\nprint(input() * 2)", "stdin": "ab\n"}))
+        assert "exit code 0" in ran and "<class 'float'> 3" in ran and "abab" in ran
+        failed = texts(await call(tutor, "run_python", {"code": "[0, 1][2]"}))
+        assert "exit code 1" in failed and "IndexError: list index out of range" in failed

@@ -104,34 +104,46 @@ body {
 
 /* Code blocks, coloured by lowlight (highlight.js class names). The block's background is dark
    in both themes (Tailwind Typography), so one set of colours, after GitHub's dark theme. */
+/* Inline code as a small chip, without the backticks Tailwind Typography puts around it. */
+.tiptap :not(pre) > code::before,
+.tiptap :not(pre) > code::after {
+  content: none;
+}
+.tiptap :not(pre) > code {
+  border-radius: 0.25rem;
+  padding: 0.05rem 0.3rem;
+  background: rgb(127 127 127 / 0.18);
+  font-weight: 500;
+}
+
 .tiptap pre code {
   white-space: pre; /* keep indentation and long lines as written; scroll sideways */
 }
-.tiptap pre .hljs-keyword,
-.tiptap pre .hljs-selector-tag {
+:is(.tiptap pre, .code-rule) .hljs-keyword,
+:is(.tiptap pre, .code-rule) .hljs-selector-tag {
   color: #ff7b72;
 }
-.tiptap pre .hljs-string,
-.tiptap pre .hljs-regexp {
+:is(.tiptap pre, .code-rule) .hljs-string,
+:is(.tiptap pre, .code-rule) .hljs-regexp {
   color: #a5d6ff;
 }
-.tiptap pre .hljs-number,
-.tiptap pre .hljs-literal,
-.tiptap pre .hljs-operator,
-.tiptap pre .hljs-meta {
+:is(.tiptap pre, .code-rule) .hljs-number,
+:is(.tiptap pre, .code-rule) .hljs-literal,
+:is(.tiptap pre, .code-rule) .hljs-operator,
+:is(.tiptap pre, .code-rule) .hljs-meta {
   color: #79c0ff;
 }
-.tiptap pre .hljs-comment {
+:is(.tiptap pre, .code-rule) .hljs-comment {
   color: #8b949e;
   font-style: italic;
 }
-.tiptap pre .hljs-title,
-.tiptap pre .hljs-title.function_ {
+:is(.tiptap pre, .code-rule) .hljs-title,
+:is(.tiptap pre, .code-rule) .hljs-title.function_ {
   color: #d2a8ff;
 }
-.tiptap pre .hljs-built_in,
-.tiptap pre .hljs-type,
-.tiptap pre .hljs-variable.language_ {
+:is(.tiptap pre, .code-rule) .hljs-built_in,
+:is(.tiptap pre, .code-rule) .hljs-type,
+:is(.tiptap pre, .code-rule) .hljs-variable.language_ {
   color: #ffa657;
 }
 

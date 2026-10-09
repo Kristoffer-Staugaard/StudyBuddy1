@@ -434,7 +434,8 @@ export interface NoteBlock {
   kind: "concept" | "cheat";
   heading: string;
   body_md: string; // concept: the note (Markdown, $…$ maths); cheat row: what it lets you do
-  rule_md: string; // cheat row: the rule (LaTeX)
+  rule_md: string; // cheat row: the rule (LaTeX, or Python code: rule_lang)
+  rule_lang: "latex" | "python"; // python in a programming course whose notes come from its sheets
   section: string; // cheat row: its group
   sources: NoteSource[];
   exercise_ids: number[];
@@ -481,7 +482,8 @@ export interface LectureEntry {
 export interface CourseNotes {
   course_id: number;
   topics: TopicSummary[];
-  lectures: LectureEntry[]; // newest first, until this week
+  from_sheets: boolean; // a programming course without lectures: notes come from its exercise sheets
+  lectures: LectureEntry[]; // newest first, until this week (its sheets, if from_sheets)
   waiting: number;
 }
 
@@ -496,6 +498,7 @@ export interface NoteExercise {
 
 export interface TopicDetail extends TopicSummary {
   course_id: number;
+  from_sheets: boolean; // a programming course: cheat-sheet rules are Python code
   edited_by_user: boolean;
   exercises: NoteExercise[];
   note_blocks: NoteBlock[];

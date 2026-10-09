@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from studybuddy import backups, book_exercises, books, inbox, notes, pages, practice, sheets, storage, timetable
+from studybuddy import run_python as python_runner
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, NoteBlock, ProblemImage, Semester, Sheet, Topic
@@ -73,7 +74,10 @@ Notes (the app's Notes page) are each course's topics, with concept notes and ch
 made from the course material: the prompt "Make notes for new lectures" writes them and "Check new \
 notes" checks them, in a separate chat. They must never contain anything false: say only what the \
 material says, cite the exact pages, and never change what the user wrote or edited (the tools \
-refuse it). StudyBuddy checks propositional logic itself by truth table and refuses notes that fail.\
+refuse it). StudyBuddy checks propositional logic itself by truth table and refuses notes that fail. \
+A programming course without lectures (notes_overview says so) takes its notes from the concepts \
+its exercise sheets practise, written in general form, with cheat-sheet rules as Python code; \
+run every code example with run_python before writing or passing it.\
 """
 
 server = MCPServer("StudyBuddy", instructions=INSTRUCTIONS)
@@ -663,8 +667,14 @@ def notes_overview(course: str | None = None) -> str:
                 sections = f" · §{', '.join(t.sections)}" if t.sections else ""
                 lines.append(f"  - topic {t.id} “{t.title}”{sections} · {', '.join(states)}")
             todo = notes.lectures_without_notes(db, c, date.today())
+            sheets_based = notes.from_sheets(db, c)
+            if sheets_based:
+                lines.append(
+                    "  Programming course without lectures: notes come from the concepts its exercise sheets practise; "
+                    "cheat-sheet rules are Python code (no LaTeX); run every example with run_python."
+                )
             if todo:
-                lines.append("  Lectures without notes yet (oldest first):")
+                lines.append(f"  {'Exercise sheets' if sheets_based else 'Lectures'} without notes yet (oldest first):")
                 for m in todo:
                     lines.append(f"  - material {m.id} “{m.title}”, {_week(c.semester, m.week_start)}, {m.page_count} pages")
         return "\n".join(lines)
@@ -725,8 +735,10 @@ def update_topic(topic_id: int, title: str | None = None, summary: str | None = 
 def add_notes(topic_id: int, blocks: list[notes.NoteIn], from_lecture: int | None = None) -> str:
     """Add blocks to the end of a topic: concepts (heading + short Markdown note with $…$ maths)
     and cheat-sheet rows (name, LaTeX rule, what it lets you do, section). Each must cite the exact
-    pages it comes from. from_lecture: the lecture (material id) these notes are made from. All or
-    nothing: if one block breaks a rule, none are saved and the reply says why."""
+    pages it comes from. from_lecture: the lecture (material id) these notes are made from; in a
+    programming course without lectures, the exercise sheet. A programming course's rows have the
+    rule as Python code, not LaTeX. All or nothing: if one block breaks a rule, none are saved and
+    the reply says why."""
     with _db() as db:
         t = _get(db, Topic, topic_id)
         lecture = _get(db, Material, from_lecture) if from_lecture is not None else None
@@ -763,13 +775,24 @@ def record_check(block_id: int, verdict: Literal["checked", "failed"], note: str
 @server.tool(annotations=WRITES)
 def finish_lecture(material_id: int, summary: str) -> str:
     """Mark a lecture's notes as done, with one or two sentences on what it covered (shown in the
-    app's lecture list)."""
+    app's lecture list). In a programming course without lectures: an exercise sheet."""
     with _db() as db:
         m = _get(db, Material, material_id)
         _notes_call(notes.finish_lecture, db, m, summary)
         db.commit()
         left = len(notes.lectures_without_notes(db, m.course, date.today()))
-        return f"“{m.title}” is done. {left} lecture{'' if left == 1 else 's'} of {m.course.code} still without notes."
+        what = "exercise sheet" if notes.from_sheets(db, m.course) else "lecture"
+        return f"“{m.title}” is done. {left} {what}{'' if left == 1 else 's'} of {m.course.code} still without notes."
+
+
+@server.tool(annotations=READ_ONLY)
+def run_python(code: str, stdin: str = "") -> str:
+    """Run a short Python snippet in a fresh process (10 s limit) and get what it printed,
+    including any traceback. Use it to check every code example in programming notes: print each
+    expression you claim a value or type for. stdin: lines fed to input()."""
+    result = python_runner.run(code, stdin)
+    status = "timed out after 10 s" if result.exit_code is None else f"exit code {result.exit_code}"
+    return f"{python_runner.version()} · {status}\n{result.output or '(no output)'}"
 
 
 # --- Prompts (shown in Claude Desktop's "+" menu) ---------------------------------------------
@@ -835,6 +858,20 @@ def make_notes(course: str = "") -> str:
         "the book differ, follow the lecture and say so. Work out every example yourself and double-check it.\n"
         "   - Keep it short: don't copy the slides, no filler.\n"
         "5. finish_lecture with one or two sentences on what the lecture covered.\n"
+        "A programming course without lectures (notes_overview says so) works differently:\n"
+        "   - Take its exercise sheets without notes instead, oldest first. Read every page and list every concept "
+        "the exercises practise, with its nuances (edge cases, int vs float, what raises which error, what a "
+        "function returns when nothing matches, …). For each concept, read where the course textbook explains it "
+        "(find it with search_material) and cite the sheet page and the book page.\n"
+        "   - One topic per concept area (e.g. 'Lists: slicing'), not per sheet. Write in general form: never how a "
+        "concept applies to a particular exercise, and no exercise solutions.\n"
+        "   - Concept blocks: plain sentences, then a short ```python example with its output in comments.\n"
+        "   - Cheat-sheet rows are for looking things up: name each by the task it does ('Reverse a list', 'Round "
+        "up a number'), put the Python construct in the rule as plain code (no LaTeX, no backticks), and in 'what it "
+        "lets you do' name the construct too, so a search finds it either way. Group them in sections by area.\n"
+        "   - Run every example and every claimed value, type or error with run_python before writing it. If the "
+        "textbook (an older Python) differs from what run_python shows, follow run_python and say so.\n"
+        "   - finish_lecture on the sheet when its concepts are in.\n"
         "When you're done, tell me what you added, and remind me to open a NEW chat and run 'Check new "
         "notes', so a fresh pair of eyes checks everything before it reaches my cheat sheet."
     )
@@ -853,7 +890,8 @@ def check_notes(course: str = "") -> str:
         "(read_pages; handwriting comes back as images).\n"
         "3. Check every claim: that the material really says it; that definitions and formulas match exactly "
         "(symbols, conditions, edge cases); that examples are right (redo them yourself); that each 'does not "
-        "hold' row really fails where it says; and that nothing is added that the material doesn't support.\n"
+        "hold' row really fails where it says; and that nothing is added that the material doesn't support. In a "
+        "programming course, run every code example and rule with run_python and compare with what the block says.\n"
         "4. record_check: 'checked' only if everything is right, with a note naming the pages you re-read; "
         "otherwise 'failed', saying exactly what's wrong and what the material says instead. Don't fix blocks "
         "yourself.\n"

@@ -503,7 +503,8 @@ class NoteBlockOut(BaseModel):
     kind: Literal["concept", "cheat"]
     heading: str
     body_md: str  # concept: the note; cheat row: what it lets you do
-    rule_md: str  # cheat row: the rule (LaTeX)
+    rule_md: str  # cheat row: the rule (LaTeX, or Python code: rule_lang)
+    rule_lang: Literal["latex", "python"]  # python in a programming course whose notes come from its sheets
     section: str  # cheat row: its group
     sources: list[NoteSourceOut]
     exercise_ids: list[int]
@@ -558,13 +559,15 @@ class LectureEntryOut(BaseModel):
 
 class CourseNotesOut(BaseModel):
     course_id: int
+    from_sheets: bool  # a programming course without lectures: notes come from its exercise sheets
     topics: list[TopicSummaryOut]
-    lectures: list[LectureEntryOut]  # newest first, until this week
+    lectures: list[LectureEntryOut]  # newest first, until this week (its sheets, if from_sheets)
     waiting: int  # blocks waiting for a check, all topics
 
 
 class TopicOut(TopicSummaryOut):
     course_id: int
+    from_sheets: bool  # a programming course: cheat-sheet rules are Python code
     edited_by_user: bool
     exercises: list[NoteExerciseOut]
     note_blocks: list[NoteBlockOut]

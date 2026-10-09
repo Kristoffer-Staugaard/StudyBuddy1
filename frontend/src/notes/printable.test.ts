@@ -5,7 +5,7 @@ import type { NoteBlock } from "../api";
 import { printable } from "./CheatSheet";
 
 const row = (over: Partial<NoteBlock>): NoteBlock => ({
-  id: 1, kind: "cheat", heading: "De Morgan", body_md: "", rule_md: "", section: "Core laws", sources: [], exercise_ids: [],
+  id: 1, kind: "cheat", heading: "De Morgan", body_md: "", rule_md: "", rule_lang: "latex", section: "Core laws", sources: [], exercise_ids: [],
   made_by: "tutor", from_lecture: null, check_status: "checked", check_note: "", truth_table: "ok", truth_table_note: "",
   approved: true, edited_by_user: false, ...over,
 });

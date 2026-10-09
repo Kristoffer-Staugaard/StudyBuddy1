@@ -2,15 +2,20 @@
 
 import type { NoteLectureRef, TopicSummary, Week } from "../api";
 
-/** "Lecture 2", "Lectures 2–3", "Lectures 2, 5", "Slides 1.1", "3 lectures" */
+/** "Lecture 2", "Lectures 2–3", "Lectures 2, 5", "Slides 1.1", "3 lectures"; for notes made from
+ * exercise sheets: "Exercise set 1", "Exercise sets 1–2". */
 export function lectureLabel(lectures: NoteLectureRef[]): string {
   if (lectures.length === 0) return "";
-  const numbers = lectures.map((l) => l.title.match(/^Lecture (\d+)\b/)?.[1]);
-  if (numbers.every((n) => n !== undefined)) {
+  for (const [pattern, one, many] of [
+    [/^Lecture (\d+)\b/, "Lecture", "Lectures"],
+    [/^Exercise set (\d+)\b/i, "Exercise set", "Exercise sets"],
+  ] as const) {
+    const numbers = lectures.map((l) => l.title.match(pattern)?.[1]);
+    if (!numbers.every((n) => n !== undefined)) continue;
     const ns = [...new Set(numbers.map(Number))].sort((a, b) => a - b);
-    if (ns.length === 1) return `Lecture ${ns[0]}`;
+    if (ns.length === 1) return `${one} ${ns[0]}`;
     const consecutive = ns.every((n, i) => i === 0 || n === ns[i - 1] + 1);
-    return consecutive ? `Lectures ${ns[0]}–${ns.at(-1)}` : `Lectures ${ns.join(", ")}`;
+    return consecutive ? `${many} ${ns[0]}–${ns.at(-1)}` : `${many} ${ns.join(", ")}`;
   }
   return lectures.length === 1 ? lectures[0].title.split(":")[0] : `${lectures.length} lectures`;
 }
