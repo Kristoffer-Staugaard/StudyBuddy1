@@ -106,7 +106,9 @@ export function WorkspacePage() {
       <div className="flex min-h-0 flex-1 gap-4">
         <section aria-label={own ? noun : "The exercise"} className={`min-h-0 min-w-0 flex-1 flex-col ${mobilePane === "pdf" ? "flex" : "hidden lg:flex"}`}>
           {own ? (
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-zinc-900/60 p-3">
+            <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-zinc-900/60 p-3">
+              {/* "relative" on the panes: KaTeX's hidden absolute spans otherwise escape the pane and
+                  make the whole page scroll. */}
               {/* One video player for the set, kept while you move between its problems. */}
               <VideoPlayerProvider>
                 {practice && <WatchFirst setId={s.id} />}
@@ -131,7 +133,7 @@ export function WorkspacePage() {
         </section>
 
         <section aria-label="Your answer" className={`min-h-0 min-w-0 flex-1 flex-col ${mobilePane === "answer" ? "flex" : "hidden lg:flex"}`}>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+          <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
             {/* At least as tall as the pane, so the notes or code editor can fill what's left. */}
             <div className="flex min-h-full flex-col gap-4">
             {exercises.length === 0 ? (
@@ -259,7 +261,7 @@ function SheetSide(props: {
           </a>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-zinc-900/60 p-2">
+      <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-zinc-900/60 p-2">
         {showNotes ? (
           <ExerciseNotes exerciseId={exercise.id} exerciseLabel={exercise.label} courseId={course.id} courseCode={course.code} slug={props.slug} />
         ) : showBook ? (
