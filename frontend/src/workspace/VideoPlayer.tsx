@@ -62,9 +62,21 @@ export function WatchFirst({ setId }: { setId: number }) {
                   className="h-full w-full"
                 />
               </div>
-              <p className="text-xs text-zinc-400">
-                {playing.video.title}
-                {playing.at > 0 && ` · from ${clock(playing.at)}`}
+              <p className="flex items-baseline justify-between gap-3 text-xs text-zinc-400">
+                <span className="min-w-0">
+                  {playing.video.title}
+                  {playing.at > 0 && ` · from ${clock(playing.at)}`}
+                </span>
+                {/* The player's own "Watch on YouTube" opens a window from inside the frame, which
+                    some browsers drop: this is an ordinary link. */}
+                <a
+                  href={`https://www.youtube.com/watch?v=${playing.video.youtube_id}${playing.at > 0 ? `&t=${playing.at}s` : ""}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 text-zinc-300 hover:text-white"
+                >
+                  Open on YouTube ↗
+                </a>
               </p>
             </div>
           )}
