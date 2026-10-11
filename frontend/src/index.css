@@ -165,6 +165,21 @@ body {
 .tiptap .tiptap-mathematics-render--editable:hover {
   @apply bg-violet-100 dark:bg-violet-950;
 }
+/* Bigger than KaTeX's own size, which is set for 16px text (notes are 14px), and raised and
+   lowered parts shrink less: a power is 0.7 of the size by default, and a power inside a fraction
+   or another power 0.5, too small to read. (size6 = normal, size3 = raised, size1 = raised twice.) */
+.tiptap .katex {
+  font-size: 1.35em;
+}
+.tiptap .katex :is(.katex-sizing, .fontsize-ensurer).reset-size6.size3 {
+  font-size: 0.8em;
+}
+.tiptap .katex :is(.katex-sizing, .fontsize-ensurer).reset-size6.size1 {
+  font-size: 0.68em;
+}
+.tiptap .katex :is(.katex-sizing, .fontsize-ensurer).reset-size3.size1 {
+  font-size: 0.85em;
+}
 .tiptap .block-math-inner {
   text-align: center;
   margin: 0.5rem 0;
