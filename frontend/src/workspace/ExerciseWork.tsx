@@ -1,16 +1,19 @@
-// The answer area for one exercise: Notes, Photos, and code (Python, or R for R courses). Mount it with
-// key={exercise.id} so switching exercise saves the old one and starts fresh.
+// The answer area for one exercise: Notes, Photos, code (Python, or R for R courses), and scratch
+// paper to draw on; a calculator floats over it. Mount it with key={exercise.id} so switching exercise saves the old one and
+// starts fresh.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import { api, type Answer, type Course, type Exercise } from "../api";
+import { Calculator, CalculatorButton } from "./Calculator";
 import { isImage, PhotosPanel } from "./PhotosPanel";
 import { CodePanel, type CodeRunner } from "./CodePanel";
 import { NotesEditor } from "./NotesEditor";
+import { ScratchPad } from "./ScratchPad";
 import { useAnswerDraft, type SaveState } from "./useAnswerDraft";
 
-type Tab = "notes" | "photos" | "code";
+type Tab = "notes" | "photos" | "code" | "draw";
 
 // A practice set without a course remembers its own tab, and its code is Python.
 const tabKey = (course: Course | null) => `studybuddy:tab:${course?.code ?? "practice"}`;
@@ -68,6 +71,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
 
   const choose = (t: Tab) => {
     setTab(t);
+    if (t === "draw") return; // scratch paper is never where your work is: don't open on it next time
     try {
       localStorage.setItem(tabKey(course), t);
     } catch {
@@ -125,6 +129,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
     { id: "notes", label: "Notes" },
     { id: "photos", label: `Photos${answer.photos.length ? ` (${answer.photos.length})` : ""}` },
     ...(hasCode || draft.code.trim() ? [{ id: "code" as Tab, label: language === "r" ? "R" : "Python" }] : []),
+    { id: "draw", label: "Draw" },
   ];
 
   return (
@@ -147,7 +152,10 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
             </button>
           ))}
         </div>
-        <SaveIndicator state={saveState} />
+        <div className="flex items-center gap-3">
+          <SaveIndicator state={saveState} />
+          <CalculatorButton />
+        </div>
       </div>
 
       {tab === "notes" && <NotesEditor fill markdown={draft.notes_md} onChange={(notes_md) => update({ notes_md })} />}
@@ -176,6 +184,9 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
           onRan={(output) => update({ code_output: output }, true)}
         />
       )}
+
+      {tab === "draw" && <ScratchPad exerciseId={exercise.id} />}
+      <Calculator />
     </div>
   );
 }
