@@ -2,7 +2,7 @@
 import { Editor } from "@tiptap/core";
 import { describe, expect, test } from "vitest";
 
-import { notesExtensions, notesMarkdown, tidyMarkdown } from "./notesMarkdown";
+import { indentItem, listKindAt, notesExtensions, notesMarkdown, outdentItem, setListStyle, tidyMarkdown, toggleListKind } from "./notesMarkdown";
 
 /** Open Markdown in the editor and save it again, as happens when you edit a note. */
 function roundTrip(markdown: string, options: Parameters<typeof notesExtensions>[0] = {}): string {
@@ -188,5 +188,133 @@ describe("typing a list marker", () => {
 
   test("other text stays text", () => {
     expect(typed("ab)")?.type).toBe("paragraph");
+  });
+});
+
+describe("lists inside lists", () => {
+  /** A note with the cursor at its end. */
+  function open(markdown: string) {
+    const editor = new Editor({ extensions: notesExtensions(), content: markdown, contentType: "markdown" });
+    editor.commands.focus("end");
+    return editor;
+  }
+  function press(editor: Editor, key: string, shiftKey = false) {
+    const event = new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true });
+    return editor.view.someProp("handleKeyDown", (f) => f(editor.view, event)) ?? false;
+  }
+  function type(editor: Editor, text: string) {
+    for (const ch of text) {
+      const { from, to } = editor.state.selection;
+      const handled = editor.view.someProp("handleTextInput", (f) => f(editor.view, from, to, ch, () => editor.state.tr.insertText(ch, from, to)));
+      if (!handled) editor.view.dispatch(editor.state.tr.insertText(ch, from, to));
+    }
+  }
+  /** Start a new item below `markdown` and type `text` in it. */
+  function typedInNewItem(markdown: string, text: string) {
+    const editor = open(markdown);
+    press(editor, "Enter");
+    type(editor, text);
+    const out = notesMarkdown(editor);
+    editor.destroy();
+    return out;
+  }
+
+  test.each([
+    "- a\n  1. b\n     - [ ] c\n- d\n",
+    "1. a\n   - b\n   - c\n2. d\n",
+    "- [ ] a\n  - b\n    a) c\n- [x] d\n",
+  ])("keeps %j", (markdown) => {
+    expect(roundTrip(markdown)).toBe(markdown);
+  });
+
+  test.each([
+    ["1. first\n", "- x", "1. first\n   - x\n"],
+    ["1. first\n", "a) x", "1. first\n   a) x\n"],
+    ["- first\n", "1. x", "- first\n  1. x\n"],
+    ["- first\n", "[ ] x", "- first\n  - [ ] x\n"],
+    ["- [ ] first\n", "- x", "- [ ] first\n  - x\n"],
+    ["- [ ] first\n", "A. x", "- [ ] first\n  A. x\n"],
+  ])("under %j, typing %j starts a list inside it", (markdown, text, expected) => {
+    expect(typedInNewItem(markdown, text)).toBe(expected);
+  });
+
+  test("more items of the same kind join the list already there", () => {
+    const editor = open("1. first\n   - x\n2. second\n   - y\n");
+    press(editor, "Enter");
+    press(editor, "Tab", true); // out to a third numbered item
+    type(editor, "- z");
+    expect(notesMarkdown(editor)).toBe("1. first\n   - x\n2. second\n   - y\n   - z\n");
+    type(editor, "!"); // and the cursor is still in it
+    expect(notesMarkdown(editor)).toBe("1. first\n   - x\n2. second\n   - y\n   - z!\n");
+    editor.destroy();
+  });
+
+  test("a marker in the first item, or later in an item, is just text", () => {
+    const editor = open("");
+    type(editor, "1. - x");
+    expect(notesMarkdown(editor)).toBe("1. - x\n");
+    editor.destroy();
+    expect(typedInNewItem("1. first\n", "so - x")).toBe("1. first\n2. so - x\n");
+  });
+
+  test("Tab moves an item in, Shift+Tab out; Tab never leaves a list", () => {
+    const editor = open("1. first\n2. second\n");
+    expect(press(editor, "Tab")).toBe(true);
+    expect(notesMarkdown(editor)).toBe("1. first\n   1. second\n");
+    expect(press(editor, "Tab")).toBe(true); // nothing above to go under: stays put
+    expect(notesMarkdown(editor)).toBe("1. first\n   1. second\n");
+    expect(press(editor, "Tab", true)).toBe(true);
+    expect(notesMarkdown(editor)).toBe("1. first\n2. second\n");
+    expect(indentItem(editor)).toBe(true);
+    expect(outdentItem(editor)).toBe(true);
+    expect(notesMarkdown(editor)).toBe("1. first\n2. second\n");
+    editor.destroy();
+  });
+
+  test("moving out of a list inside another kind of item gives the next item of the list around", () => {
+    const editor = open("- first\n  - [ ] a\n  - [ ] b\n  - [ ] c\n- last\n");
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text === "b") editor.commands.setTextSelection(pos + 1);
+    });
+    expect(press(editor, "Tab", true)).toBe(true);
+    expect(notesMarkdown(editor)).toBe("- first\n  - [ ] a\n- b\n  - [ ] c\n- last\n");
+    type(editor, "!");
+    expect(notesMarkdown(editor)).toBe("- first\n  - [ ] a\n- b!\n  - [ ] c\n- last\n");
+    editor.destroy();
+  });
+
+  test("Enter in an empty item ends the inner list, whatever kind it's in", () => {
+    for (const [markdown, expected] of [
+      ["- [ ] first\n  - a\n", "- [ ] first\n  - a\n- [ ] x\n"],
+      ["1. first\n   - [ ] a\n", "1. first\n   - [ ] a\n2. x\n"],
+      ["1. first\n   - a\n", "1. first\n   - a\n2. x\n"],
+    ]) {
+      const editor = open(markdown);
+      press(editor, "Enter");
+      press(editor, "Enter");
+      type(editor, "x");
+      expect(notesMarkdown(editor)).toBe(expected);
+      editor.destroy();
+    }
+  });
+
+  test("the list buttons change only the list the cursor is in", () => {
+    const editor = open("1. first\n   1. second\n   2. third\n2. fourth\n");
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text === "third") editor.commands.setTextSelection(pos + 1);
+    });
+    expect(editor.state.selection.$from.parent.textContent).toBe("third");
+    editor.chain().command(toggleListKind("bulletList")).run();
+    expect(notesMarkdown(editor)).toBe("1. first\n   - second\n   - third\n2. fourth\n");
+    expect(listKindAt(editor)).toBe("bulletList");
+    editor.chain().command(toggleListKind("taskList")).run();
+    expect(notesMarkdown(editor)).toBe("1. first\n   - [ ] second\n   - [ ] third\n2. fourth\n");
+    expect(editor.state.selection.$from.parent.textContent).toBe("third");
+    editor.chain().command(toggleListKind("orderedList")).command(setListStyle("a", ")")).run();
+    expect(notesMarkdown(editor)).toBe("1. first\n   a) second\n   b) third\n2. fourth\n");
+    // A style can't reach out to the numbered list around a bulleted one.
+    editor.chain().command(toggleListKind("bulletList")).run();
+    expect(editor.chain().command(setListStyle("A", ".")).run()).toBe(false);
+    editor.destroy();
   });
 });

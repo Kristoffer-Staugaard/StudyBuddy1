@@ -3,13 +3,15 @@
 // notes) and older notes keep working. Only formatting Markdown can hold is offered: no
 // underline, colours or fonts.
 
-import { InputRule, type Editor } from "@tiptap/core";
+import { Extension, InputRule, type Editor } from "@tiptap/core";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Markdown } from "@tiptap/markdown";
+import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
+import { Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import python from "highlight.js/lib/languages/python";
 import r from "highlight.js/lib/languages/r";
@@ -103,7 +105,7 @@ const NotesOrderedList = OrderedList.extend({
             handler: ({ state, range, chain }) => {
               // Only in a plain paragraph (find starts with ^: the marker is all that's typed in it).
               const $from = state.doc.resolve(range.from);
-              for (let depth = $from.depth; depth > 0; depth--) if ($from.node(depth).type.name === "listItem") return null;
+              if (innermostList($from)) return null; // in a list, the marker nests one instead (NestedLists)
               chain().deleteRange(range).toggleOrderedList().command(setListStyle(type, delimiter)).run();
             },
           }),
@@ -112,30 +114,173 @@ const NotesOrderedList = OrderedList.extend({
   },
 });
 
-/** A command that gives the numbered list around the cursor this style (the innermost one). */
-export function setListStyle(type: ListType, delimiter: ListDelimiter) {
-  return ({ tr }: { tr: import("@tiptap/pm/state").Transaction }) => {
-    const $from = tr.selection.$from;
-    for (let depth = $from.depth; depth > 0; depth--) {
-      const node = $from.node(depth);
-      if (node.type.name === "orderedList") {
-        tr.setNodeMarkup($from.before(depth), undefined, { ...node.attrs, type: type === "1" ? null : type, delimiter });
-        return true;
-      }
-    }
-    return false;
-  };
-}
+// Lists inside lists, of any kind in any other: a lettered list under a numbered item, bullets
+// under a checklist item, … Stored as indented Markdown. Everything here goes by the innermost
+// list around the cursor, so the toolbar shows and changes the list you're in, not the one it
+// sits in.
+export type ListKind = "bulletList" | "orderedList" | "taskList";
+const LIST_KINDS: string[] = ["bulletList", "orderedList", "taskList"];
+const itemOf = (kind: ListKind) => (kind === "taskList" ? "taskItem" : "listItem");
 
-/** The style of the numbered list around the cursor, or null outside one. */
-export function listStyleAt(editor: Editor): { type: ListType; delimiter: ListDelimiter } | null {
-  const $from = editor.state.selection.$from;
+function innermostList($from: ResolvedPos): { node: PMNode; depth: number; pos: number } | null {
   for (let depth = $from.depth; depth > 0; depth--) {
     const node = $from.node(depth);
-    if (node.type.name === "orderedList") return { type: (node.attrs.type as ListType | null) ?? "1", delimiter: node.attrs.delimiter === ")" ? ")" : "." };
+    if (LIST_KINDS.includes(node.type.name)) return { node, depth, pos: $from.before(depth) };
   }
   return null;
 }
+
+/** The kind of list the cursor is in (the innermost one), or null outside lists. */
+export function listKindAt(editor: Editor): ListKind | null {
+  return (innermostList(editor.state.selection.$from)?.node.type.name as ListKind | undefined) ?? null;
+}
+
+/** An item as an item of another kind of list (a checklist item starts unticked). */
+function itemAs(item: PMNode, kind: ListKind): PMNode {
+  const type = item.type.schema.nodes[itemOf(kind)];
+  return item.type === type ? item : type.create(null, item.content);
+}
+
+/** A command for the list buttons: in a list of another kind, make that list (only it, not the
+ * lists around or inside it) this kind; otherwise start a list, or end the one you're in. */
+export function toggleListKind(kind: ListKind) {
+  return ({ tr, dispatch, commands }: { tr: Transaction; dispatch?: unknown; commands: Editor["commands"] }) => {
+    const list = innermostList(tr.selection.$from);
+    if (!list || list.node.type.name === kind) {
+      return kind === "bulletList" ? commands.toggleBulletList() : kind === "orderedList" ? commands.toggleOrderedList() : commands.toggleTaskList();
+    }
+    if (dispatch) {
+      const items: PMNode[] = [];
+      list.node.forEach((item) => items.push(itemAs(item, kind)));
+      const { anchor, head } = tr.selection;
+      tr.replaceWith(list.pos, list.pos + list.node.nodeSize, list.node.type.schema.nodes[kind].create(null, items));
+      tr.setSelection(TextSelection.create(tr.doc, anchor, head)); // same size, so the same place
+    }
+    return true;
+  };
+}
+
+/** A command that gives the numbered list the cursor is in this style. */
+export function setListStyle(type: ListType, delimiter: ListDelimiter) {
+  return ({ tr }: { tr: Transaction }) => {
+    const list = innermostList(tr.selection.$from);
+    if (list?.node.type.name !== "orderedList") return false;
+    tr.setNodeMarkup(list.pos, undefined, { ...list.node.attrs, type: type === "1" ? null : type, delimiter });
+    return true;
+  };
+}
+
+/** The style of the numbered list the cursor is in, or null when it isn't in one. */
+export function listStyleAt(editor: Editor): { type: ListType; delimiter: ListDelimiter } | null {
+  const list = innermostList(editor.state.selection.$from);
+  if (list?.node.type.name !== "orderedList") return null;
+  return { type: (list.node.attrs.type as ListType | null) ?? "1", delimiter: list.node.attrs.delimiter === ")" ? ")" : "." };
+}
+
+/** Move the item at the cursor (with what's below it) into a list of `kind` under the item above
+ * it, after deleting `range` (the marker just typed). False when there's no item above. */
+function nestItem(tr: Transaction, range: { from: number; to: number }, kind: ListKind, attrs: Record<string, unknown> | null): boolean {
+  const $from = tr.doc.resolve(range.from);
+  const list = innermostList($from);
+  // Only at the very start of an item, which has an item above it to go under.
+  if (!list || $from.depth !== list.depth + 2 || $from.index(list.depth + 1) !== 0 || $from.index(list.depth) === 0) return false;
+  tr.delete(range.from, range.to);
+  const $at = tr.doc.resolve(range.from);
+  const item = $at.node(list.depth + 1);
+  const itemPos = $at.before(list.depth + 1);
+  const above = $at.node(list.depth).child($at.index(list.depth) - 1);
+  const schema = tr.doc.type.schema;
+  const nested = schema.nodes[kind].create(attrs, itemAs(item, kind));
+  // Joins a list of the same kind and style already ending the item above.
+  const joins = above.lastChild?.hasMarkup(nested.type, nested.attrs) ?? false;
+  tr.delete(itemPos, itemPos + item.nodeSize);
+  const at = itemPos - (joins ? 2 : 1); // the end of that list, or of the item above
+  tr.insert(at, joins ? nested.firstChild! : nested);
+  tr.setSelection(Selection.near(tr.doc.resolve(at + 1), 1));
+  return true;
+}
+
+/** Moving an item out of a list that sits in another kind of item (a checkbox under a bullet, a
+ * bullet under a checkbox): it becomes the next item of the list around, taking the items below
+ * it along. (The editor's own way out leaves it as loose text inside the item above.) False when
+ * the cursor isn't in such an item. */
+function outdentAcrossKinds(editor: Editor): boolean {
+  const { $from, anchor, head } = editor.state.selection;
+  const list = innermostList($from);
+  if (!list || list.depth < 2) return false;
+  const item = $from.node(list.depth + 1);
+  const around = $from.node(list.depth - 1); // the item this list sits in
+  const isItem = (node: PMNode) => node.type.name === "listItem" || node.type.name === "taskItem";
+  if (!isItem(item) || !isItem(around) || around.type === item.type) return false;
+
+  const index = $from.index(list.depth);
+  const below: PMNode[] = [];
+  list.node.forEach((sibling, _offset, i) => {
+    if (i > index) below.push(sibling);
+  });
+  const moved = around.type.create(null, below.length ? item.content.addToEnd(list.node.type.create(list.node.attrs, below)) : item.content);
+  const itemPos = $from.before(list.depth + 1);
+  const tr = editor.state.tr;
+  // Take the item and those below it out (the whole list, if it was the first), and put it
+  // after the item it was in.
+  if (index === 0) tr.delete(list.pos, list.pos + list.node.nodeSize);
+  else tr.delete(itemPos, list.pos + list.node.nodeSize - 1);
+  const at = tr.mapping.map($from.after(list.depth - 1));
+  tr.insert(at, moved);
+  tr.setSelection(TextSelection.create(tr.doc, at + anchor - itemPos, at + head - itemPos));
+  editor.view.dispatch(tr.scrollIntoView());
+  return true;
+}
+
+const NestedLists = Extension.create({
+  name: "nestedLists",
+  priority: 200, // its keys before the list items' own
+  addInputRules() {
+    // A list marker typed at the start of an item: "- ", "1. ", "a) ", "[ ] ", …
+    const markers: { find: RegExp; kind: ListKind; attrs?: (match: string[]) => Record<string, unknown> }[] = [
+      { find: /^[-+*]\s$/, kind: "bulletList" },
+      { find: /^\[[ x]?\]\s$/, kind: "taskList" },
+      {
+        find: /^(1|a|A|i)([.)])\s$/,
+        kind: "orderedList",
+        attrs: (match) => ({ type: match[1] === "1" ? null : match[1], delimiter: match[2] }),
+      },
+    ];
+    return markers.map(
+      ({ find, kind, attrs }) =>
+        new InputRule({
+          find,
+          handler: ({ state, range, match }) => (nestItem(state.tr, range, kind, attrs?.(match) ?? null) ? undefined : null),
+        }),
+    );
+  },
+  addKeyboardShortcuts() {
+    return {
+      // Tab indents an item. Where it can't (the first item), it still stays in the text instead
+      // of jumping to the next button on the page.
+      Tab: () => {
+        if (!innermostList(this.editor.state.selection.$from)) return false;
+        indentItem(this.editor);
+        return true;
+      },
+      "Shift-Tab": () => outdentAcrossKinds(this.editor),
+      // Enter in an empty item ends the list it's in.
+      Enter: () => {
+        const { $from, empty } = this.editor.state.selection;
+        const list = innermostList($from);
+        const emptyItem = !!list && empty && $from.depth === list.depth + 2 && $from.node(list.depth + 1).content.size === 2;
+        return emptyItem && outdentAcrossKinds(this.editor);
+      },
+    };
+  },
+});
+
+/** Move the item at the cursor a level in (under the item above it) or out. */
+export const indentItem = (editor: Editor) => editor.commands.sinkListItem("listItem") || editor.commands.sinkListItem("taskItem");
+export const outdentItem = (editor: Editor) =>
+  outdentAcrossKinds(editor) || editor.commands.liftListItem("listItem") || editor.commands.liftListItem("taskItem");
+export const canIndentItem = (editor: Editor) => editor.can().sinkListItem("listItem") || editor.can().sinkListItem("taskItem");
+export const canOutdentItem = (editor: Editor) => editor.can().liftListItem("listItem") || editor.can().liftListItem("taskItem");
 
 export type EquationKind = "inline" | "block";
 
@@ -158,6 +303,7 @@ export function notesExtensions(options: NotesOptions = {}) {
       orderedList: false, // the one below, with list styles
     }),
     NotesOrderedList,
+    NestedLists,
     CodeBlockLowlight.configure({ lowlight }),
     ...(options.images ? [Image] : []),
     TableKit.configure({ table: { resizable: false } }),

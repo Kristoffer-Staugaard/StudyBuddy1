@@ -10,7 +10,21 @@ import "katex/dist/katex.min.css";
 
 import { EquationEditor } from "./EquationEditor";
 import { isImage } from "./PhotosPanel";
-import { listStyleAt, notesExtensions, notesMarkdown, setListStyle, type EquationKind, type ListDelimiter, type ListType } from "./notesMarkdown";
+import {
+  canIndentItem,
+  canOutdentItem,
+  indentItem,
+  listKindAt,
+  listStyleAt,
+  notesExtensions,
+  notesMarkdown,
+  outdentItem,
+  setListStyle,
+  toggleListKind,
+  type EquationKind,
+  type ListDelimiter,
+  type ListType,
+} from "./notesMarkdown";
 import { emptyTable, fromCells, type TruthTable } from "./truthTable";
 import { TruthTableEditor } from "./TruthTableEditor";
 
@@ -231,8 +245,9 @@ function Toolbar(props: {
       bold: e.isActive("bold"),
       italic: e.isActive("italic"),
       strike: e.isActive("strike"),
-      bulletList: e.isActive("bulletList"),
-      taskList: e.isActive("taskList"),
+      list: listKindAt(e), // the innermost one: bullets inside a numbered list are bullets
+      canIndent: canIndentItem(e),
+      canOutdent: canOutdentItem(e),
       blockquote: e.isActive("blockquote"),
       codeBlock: e.isActive("codeBlock"),
       canUndo: e.can().undo(),
@@ -267,9 +282,11 @@ function Toolbar(props: {
         <Tool label="Italic (⌘I)" active={state.italic} onClick={() => run((c) => c.toggleItalic())}><i>I</i></Tool>
         <Tool label="Strikethrough (⌘⇧S)" active={state.strike} onClick={() => run((c) => c.toggleStrike())}><s>S</s></Tool>
         <Divider />
-        <Tool label="Bulleted list" active={state.bulletList} onClick={() => run((c) => c.toggleBulletList())}>• List</Tool>
+        <Tool label="Bulleted list" active={state.list === "bulletList"} onClick={() => run((c) => c.command(toggleListKind("bulletList")))}>• List</Tool>
         <NumberingMenu editor={editor} />
-        <Tool label="Checklist" active={state.taskList} onClick={() => run((c) => c.toggleTaskList())}>☑ Checklist</Tool>
+        <Tool label="Checklist" active={state.list === "taskList"} onClick={() => run((c) => c.command(toggleListKind("taskList")))}>☑ Checklist</Tool>
+        <Tool label="Move the item out a level (⇧Tab)" onClick={() => editor.commands.focus() && outdentItem(editor)} disabled={!state.canOutdent}>⇤</Tool>
+        <Tool label="Move the item in a level, under the one above (Tab)" onClick={() => editor.commands.focus() && indentItem(editor)} disabled={!state.canIndent}>⇥</Tool>
         <Divider />
         <Tool label="Quote" active={state.blockquote} onClick={() => run((c) => c.toggleBlockquote())}>❝ Quote</Tool>
         <Tool label="Code" active={state.codeBlock} onClick={() => run((c) => c.toggleCodeBlock())}>{"</>"}</Tool>
@@ -317,7 +334,7 @@ function NumberingMenu({ editor }: { editor: Editor }) {
 
   const choose = (type: ListType, delimiter: ListDelimiter) => {
     const chain = editor.chain().focus();
-    (current ? chain : chain.toggleOrderedList()).command(setListStyle(type, delimiter)).run();
+    (current ? chain : chain.command(toggleListKind("orderedList"))).command(setListStyle(type, delimiter)).run();
     setOpen(false);
   };
   const marker = current ? `${current.type}${current.delimiter}` : "1.";
