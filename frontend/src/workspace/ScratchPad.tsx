@@ -1,14 +1,18 @@
-// Scratch paper for one exercise: draw with the mouse or trackpad. Nothing is saved. Each
-// exercise keeps its own sheet while the app is open; a reload gives you clean paper.
+// Scratch paper for one exercise: draw with the mouse or trackpad, freehand or with straight
+// lines, arrows, boxes and circles. Nothing is saved. Each exercise keeps its own sheet while the
+// app is open; a reload gives you clean paper.
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
 type Point = [number, number];
+export type Shape = "line" | "arrow" | "box" | "circle";
 interface Stroke {
-  points: Point[];
+  points: Point[]; // a shape's two points: where the drag started and where it ended
   color: string;
   width: number;
+  shape?: Shape; // none: a freehand line
 }
+type Tool = "pen" | Shape | "eraser";
 interface Sheet {
   steps: Stroke[][]; // every state so far, for undo and redo
   at: number;
@@ -26,7 +30,16 @@ const WIDTHS = [
   { name: "Thin", value: 2 },
   { name: "Thick", value: 5 },
 ];
+const TOOLS: { id: Tool; name: string; hint?: string }[] = [
+  { id: "pen", name: "Pen" },
+  { id: "line", name: "Line", hint: "Drag for a straight line. Hold Shift for level, upright or 45°." },
+  { id: "arrow", name: "Arrow", hint: "Drag from tail to tip. Hold Shift for level, upright or 45°." },
+  { id: "box", name: "Box", hint: "Drag from corner to corner. Hold Shift for a square." },
+  { id: "circle", name: "Circle", hint: "Drag from corner to corner. Hold Shift for a perfect circle." },
+  { id: "eraser", name: "Eraser" },
+];
 const ERASER = 10; // radius in px
+const SMALLEST = 3; // a shape dragged less far than this was a slip of the finger
 const ROOM_BELOW = 400; // the paper always continues this far past the lowest line
 
 /** A smooth line through the points: curves between the midpoints of neighbours. */
@@ -43,6 +56,52 @@ export function strokePath(points: Point[]): string {
   return `${d} L ${last[0]} ${last[1]}`;
 }
 
+const round = (n: number) => Math.round(n * 10) / 10;
+
+/** Where a shape's drag ends with Shift held: lines turn in steps of 45°, boxes and circles get
+ * equal sides. */
+export function constrain(shape: Shape, [ax, ay]: Point, [bx, by]: Point): Point {
+  const dx = bx - ax;
+  const dy = by - ay;
+  if (shape === "line" || shape === "arrow") {
+    const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    const length = Math.hypot(dx, dy);
+    return [round(ax + Math.cos(angle) * length), round(ay + Math.sin(angle) * length)];
+  }
+  const side = Math.max(Math.abs(dx), Math.abs(dy));
+  return [ax + (dx < 0 ? -side : side), ay + (dy < 0 ? -side : side)];
+}
+
+/** The two barbs of an arrow's head, as one line through its tip. */
+function arrowHead([ax, ay]: Point, [bx, by]: Point, width: number): Point[] {
+  const angle = Math.atan2(by - ay, bx - ax);
+  const size = Math.min(8 + width * 2.5, Math.max(4, Math.hypot(bx - ax, by - ay) / 2));
+  const barb = (turn: number): Point => [round(bx - size * Math.cos(angle + turn)), round(by - size * Math.sin(angle + turn))];
+  return [barb(0.45), [bx, by], barb(-0.45)];
+}
+
+/** A shape as straight pieces: what the eraser tests against, and (all but the circle) what's drawn. */
+function pieces({ shape, points: [a, b], width }: Stroke): Point[][] {
+  if (shape === "line") return [[a, b]];
+  if (shape === "arrow") return [[a, b], arrowHead(a, b, width)];
+  if (shape === "box") return [[a, [b[0], a[1]], b, [a[0], b[1]], a]];
+  const [cx, cy, rx, ry] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.abs(b[0] - a[0]) / 2, Math.abs(b[1] - a[1]) / 2];
+  return [Array.from({ length: 49 }, (_, i): Point => [cx + rx * Math.cos((i / 48) * 2 * Math.PI), cy + ry * Math.sin((i / 48) * 2 * Math.PI)])];
+}
+
+/** The SVG path of a line, arrow, box or circle. */
+export function shapePath(stroke: Stroke): string {
+  const [a, b] = stroke.points;
+  if (stroke.shape === "circle") {
+    const [rx, ry] = [round(Math.abs(b[0] - a[0]) / 2), round(Math.abs(b[1] - a[1]) / 2)];
+    const y = round((a[1] + b[1]) / 2);
+    const [left, right] = [Math.min(a[0], b[0]), Math.max(a[0], b[0])];
+    return `M ${left} ${y} A ${rx} ${ry} 0 1 0 ${right} ${y} A ${rx} ${ry} 0 1 0 ${left} ${y}`;
+  }
+  const d = pieces(stroke).map((line) => line.map(([x, y], i) => `${i ? "L" : "M"} ${x} ${y}`).join(" ")).join(" ");
+  return stroke.shape === "box" ? `${d} Z` : d;
+}
+
 function distanceToSegment([px, py]: Point, [ax, ay]: Point, [bx, by]: Point): number {
   const dx = bx - ax;
   const dy = by - ay;
@@ -54,17 +113,19 @@ function distanceToSegment([px, py]: Point, [ax, ay]: Point, [bx, by]: Point): n
 /** Does the eraser at `p` touch this stroke? */
 export function touches(stroke: Stroke, p: Point, radius = ERASER): boolean {
   const reach = radius + stroke.width / 2;
-  const pts = stroke.points;
-  if (pts.length === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) <= reach;
-  for (let i = 1; i < pts.length; i++) {
-    if (distanceToSegment(p, pts[i - 1], pts[i]) <= reach) return true;
-  }
-  return false;
+  // A shape is hit on its outline, so you can erase something drawn inside a box or circle.
+  return (stroke.shape ? pieces(stroke) : [stroke.points]).some((pts) => {
+    if (pts.length === 1) return Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) <= reach;
+    for (let i = 1; i < pts.length; i++) {
+      if (distanceToSegment(p, pts[i - 1], pts[i]) <= reach) return true;
+    }
+    return false;
+  });
 }
 
 export function ScratchPad({ exerciseId }: { exerciseId: number }) {
   const [sheet, setSheet] = useState<Sheet>(() => sheets.get(exerciseId) ?? { steps: [[]], at: 0 });
-  const [tool, setTool] = useState<"pen" | "eraser">("pen");
+  const [tool, setTool] = useState<Tool>("pen");
   const [color, setColor] = useState(COLORS[0].value);
   const [width, setWidth] = useState(WIDTHS[0].value);
   const [live, setLive] = useState<Stroke | null>(null); // the line being drawn
@@ -101,20 +162,24 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
 
   const at = (e: PointerEvent): Point => {
     const box = svg.current!.getBoundingClientRect();
-    return [Math.round((e.clientX - box.left) * 10) / 10, Math.round((e.clientY - box.top) * 10) / 10];
+    return [round(e.clientX - box.left), round(e.clientY - box.top)];
   };
 
   const onDown = (e: PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = at(e);
-    if (tool === "pen") setLive({ points: [p], color, width });
-    else setErasing(strokes.filter((s) => !touches(s, p)));
+    if (tool === "eraser") setErasing(strokes.filter((s) => !touches(s, p)));
+    else if (tool === "pen") setLive({ points: [p], color, width });
+    else setLive({ points: [p, p], color, width, shape: tool });
   };
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
     const p = at(e);
     if (tool === "eraser") setPointer(p);
-    if (live) {
+    if (live?.shape) {
+      const { shape } = live;
+      setLive((l) => (l ? { ...l, points: [l.points[0], e.shiftKey ? constrain(shape, l.points[0], p) : p] } : l));
+    } else if (live) {
       // The trackpad reports more points than React gets events for: take them all.
       const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
       const points = events.length ? events.map((c) => at(c as unknown as PointerEvent)) : [p];
@@ -124,41 +189,42 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
     }
   };
   const onUp = () => {
-    if (live) commit([...strokes, live]);
+    const slip = live?.shape && Math.hypot(live.points[1][0] - live.points[0][0], live.points[1][1] - live.points[0][1]) < SMALLEST;
+    if (live && !slip) commit([...strokes, live]);
     else if (erasing && erasing.length !== strokes.length) commit(erasing);
     setLive(null);
     setErasing(null);
   };
 
   const lowest = Math.max(0, ...shown.flatMap((s) => s.points.map((p) => p[1])), ...(live?.points.map((p) => p[1]) ?? []));
+  const hint = TOOLS.find((t) => t.id === tool)?.hint;
   const quiet = "rounded-md px-2 py-1.5 text-sm text-zinc-500 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-white";
   const chosen = "rounded-md bg-zinc-200 px-2 py-1.5 text-sm font-medium text-zinc-900 dark:bg-zinc-800 dark:text-white";
 
   return (
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-1">
-        <button onClick={() => setTool("pen")} aria-pressed={tool === "pen"} className={tool === "pen" ? chosen : quiet}>
-          Pen
-        </button>
-        <button onClick={() => setTool("eraser")} aria-pressed={tool === "eraser"} className={tool === "eraser" ? chosen : quiet}>
-          Eraser
-        </button>
+        {TOOLS.map((t) => (
+          <button key={t.id} onClick={() => setTool(t.id)} aria-pressed={tool === t.id} title={t.hint} className={tool === t.id ? chosen : quiet}>
+            {t.name}
+          </button>
+        ))}
         <span className="mx-1 flex items-center gap-1">
           {COLORS.map((c) => (
             <button
               key={c.value}
               aria-label={c.name}
-              aria-pressed={tool === "pen" && color === c.value}
+              aria-pressed={tool !== "eraser" && color === c.value}
               onClick={() => {
                 setColor(c.value);
-                setTool("pen");
+                if (tool === "eraser") setTool("pen");
               }}
               style={{
                 width: 20,
                 height: 20,
                 borderRadius: 999,
                 background: c.value,
-                boxShadow: tool === "pen" && color === c.value ? `0 0 0 2px #0b0e13, 0 0 0 4px ${c.value}` : undefined,
+                boxShadow: tool !== "eraser" && color === c.value ? `0 0 0 2px #0b0e13, 0 0 0 4px ${c.value}` : undefined,
               }}
             />
           ))}
@@ -169,7 +235,7 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
             aria-pressed={width === w.value}
             onClick={() => {
               setWidth(w.value);
-              setTool("pen");
+              if (tool === "eraser") setTool("pen");
             }}
             className={width === w.value ? chosen : quiet}
           >
@@ -205,7 +271,7 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
               width: "100%",
               minHeight: "100%",
               height: lowest + ROOM_BELOW,
-              cursor: tool === "pen" ? "crosshair" : "none",
+              cursor: tool === "eraser" ? "none" : "crosshair",
               userSelect: "none",
             }}
           >
@@ -216,13 +282,15 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
             </defs>
             <rect width="100%" height="100%" fill="url(#scratch-dots)" />
             {[...shown, ...(live ? [live] : [])].map((s, i) => (
-              <path key={i} d={strokePath(s.points)} stroke={s.color} strokeWidth={s.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+              <path key={i} d={s.shape ? shapePath(s) : strokePath(s.points)} stroke={s.color} strokeWidth={s.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
             ))}
             {tool === "eraser" && pointer && <circle cx={pointer[0]} cy={pointer[1]} r={ERASER} fill="none" stroke="#9fb0c0" />}
           </svg>
         </div>
       </div>
-      <p className="text-xs text-zinc-500">Scratch paper: not saved, and not part of your answer.</p>
+      <p className="text-xs text-zinc-500">
+        Scratch paper: not saved, and not part of your answer.{hint ? ` ${hint}` : ""}
+      </p>
     </div>
   );
 }
