@@ -238,8 +238,7 @@ def overview() -> str:
                 c = next(c for c in sem.courses if c.id == d.course_id)
                 policy = {"no_ai": "NO AI", "hints_only": "hints only", "full": "full help"}[d.ai_policy]
                 late = " — PAST THE DEADLINE" if d.due_at.date() < today else ""
-                covers = f" · covers: {d.covers}" if d.covers else ""
-                lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy}){late}{covers}")
+                lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy}){late}")
         open_deadlines = [d for d in p.deadlines if d.status != "done" and d.due_at.date() >= today]
         if open_deadlines:
             lines += ["", "Upcoming deadlines:"]
@@ -357,8 +356,6 @@ def get_sheet(sheet_id: int) -> str:
         lines = [f"Sheet {s.id}: “{s.title}” · {c.code} {c.name} · {_week(c.semester, s.week_start)}"]
         if policy := _policy(s):
             lines.append(policy)
-        if s.covers:
-            lines.append(f"What it covers (the user's note): {s.covers}")
         if s.score is not None:
             lines.append(f"Score: {s.score:g}" + (f" of {s.score_max:g}" if s.score_max else ""))
         if s.material:

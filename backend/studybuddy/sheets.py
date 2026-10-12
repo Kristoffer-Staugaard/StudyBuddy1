@@ -172,14 +172,12 @@ def update_sheet(sheet_id: int, body: SheetUpdate, db: Session = Depends(get_ses
         sheet.weight_pct = body.weight_pct
     if body.ai_policy:
         sheet.ai_policy = body.ai_policy
-    if {"score", "score_max", "covers"} & fields and sheet.kind not in GRADED_KINDS:
-        raise HTTPException(409, "Only tests and hand-ins have a score and what they cover.")
+    if {"score", "score_max"} & fields and sheet.kind not in GRADED_KINDS:
+        raise HTTPException(409, "Only tests and hand-ins have a score.")
     if "score" in fields:
         sheet.score = body.score
     if "score_max" in fields:
         sheet.score_max = body.score_max
-    if "covers" in fields:
-        sheet.covers = (body.covers or "").strip()
     if "book_id" in fields:
         book = get_or_404(db, Material, body.book_id) if body.book_id is not None else None
         if book is not None and book.course_id != sheet.course_id:
@@ -341,7 +339,7 @@ def semester_progress(slug: str, today: date | None = None, db: Session = Depend
             sheet_id=s.id, course_id=s.course_id, material_id=s.material_id, title=s.title,
             due_at=s.due_at, weight_pct=s.weight_pct, status=s.status, ai_policy=s.ai_policy,
             exercises_total=len(counted), exercises_done=sum(e.status == "done" for e in counted),
-            score=s.score, score_max=s.score_max, covers=s.covers,
+            score=s.score, score_max=s.score_max,
         )
 
     dated = sorted((s for s in sheets if s.due_at is not None), key=lambda s: s.due_at)

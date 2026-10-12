@@ -1,5 +1,5 @@
-// itslearning tests with their deadlines, on the Tests page: one card each, with what it covers
-// and, once done, your score. A test not done by its deadline counts as behind (the backend
+// itslearning tests with their deadlines, on the Tests page: one card each, with your
+// score once it's done. A test not done by its deadline counts as behind (the backend
 // decides that; this only colours it).
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -88,26 +88,24 @@ function TestCard({ test: t, course, slug, today }: { test: Deadline; course?: C
         </button>
       </div>
       {/* Remounted when the saved values change, so the fields start from them. */}
-      <Details key={`${t.score}|${t.score_max}|${t.covers}`} test={t} withScore={t.status === "done"} onSave={save} />
+      {t.status === "done" && <Score key={`${t.score}|${t.score_max}`} test={t} onSave={save} />}
       {error && <p className="px-[18px] pb-3 text-[13px] text-rose-400">{error}</p>}
     </article>
   );
 }
 
-/** What it covers, and your score once it's done. */
-function Details({ test: t, withScore, onSave }: { test: Deadline; withScore: boolean; onSave: (patch: SheetUpdate) => Promise<boolean> }) {
+/** Your score, once the test is done. */
+function Score({ test: t, onSave }: { test: Deadline; onSave: (patch: SheetUpdate) => Promise<boolean> }) {
   const [score, setScore] = useState(t.score?.toString() ?? "");
   const [max, setMax] = useState(t.score_max?.toString() ?? "");
-  const [covers, setCovers] = useState(t.covers);
   const [saving, setSaving] = useState(false);
   const number = (s: string) => (s.trim() === "" ? null : Number(s.replace(",", ".")));
 
   const patch: SheetUpdate = {};
-  if (covers.trim() !== t.covers) patch.covers = covers;
-  if (withScore && number(score) !== t.score) patch.score = number(score);
-  if (withScore && number(max) !== t.score_max) patch.score_max = number(max);
+  if (number(score) !== t.score) patch.score = number(score);
+  if (number(max) !== t.score_max) patch.score_max = number(max);
   const changed = Object.keys(patch).length > 0;
-  const invalid = withScore && [score, max].some((v) => v.trim() !== "" && !(Number(v.replace(",", ".")) >= 0));
+  const invalid = [score, max].some((v) => v.trim() !== "" && !(Number(v.replace(",", ".")) >= 0));
 
   return (
     <form
@@ -119,22 +117,16 @@ function Details({ test: t, withScore, onSave }: { test: Deadline; withScore: bo
         setSaving(false);
       }}
     >
-      {withScore && (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs text-zinc-500" id={`score-${t.sheet_id}`}>
-            Score
-          </span>
-          <span className="flex items-center gap-1.5 text-sm" role="group" aria-labelledby={`score-${t.sheet_id}`}>
-            <input inputMode="decimal" aria-label="Points" placeholder="8" value={score} onChange={(e) => setScore(e.target.value)} className={`${field} w-14`} />
-            of
-            <input inputMode="decimal" aria-label="Out of" placeholder="10" value={max} onChange={(e) => setMax(e.target.value)} className={`${field} w-14`} />
-          </span>
-        </div>
-      )}
-      <label className="flex min-w-0 flex-[1_1_220px] flex-col gap-1">
-        <span className="text-xs text-zinc-500">What it covers</span>
-        <input placeholder="e.g. Sections 1.1–1.8: logic and proofs" maxLength={500} value={covers} onChange={(e) => setCovers(e.target.value)} className={field} />
-      </label>
+      <div className="flex flex-col gap-1">
+        <span className="text-xs text-zinc-500" id={`score-${t.sheet_id}`}>
+          Score
+        </span>
+        <span className="flex items-center gap-1.5 text-sm" role="group" aria-labelledby={`score-${t.sheet_id}`}>
+          <input inputMode="decimal" aria-label="Points" placeholder="8" value={score} onChange={(e) => setScore(e.target.value)} className={`${field} w-14`} />
+          of
+          <input inputMode="decimal" aria-label="Out of" placeholder="10" value={max} onChange={(e) => setMax(e.target.value)} className={`${field} w-14`} />
+        </span>
+      </div>
       <button
         type="submit"
         disabled={!changed || invalid || saving}

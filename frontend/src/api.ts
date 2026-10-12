@@ -185,7 +185,6 @@ export interface Sheet {
   book_id: number | null; // the textbook its exercises come from ("1.1.13aceg" = Rosen §1.1 ex. 13)
   score: number | null; // graded work, once marked: score of score_max
   score_max: number | null;
-  covers: string; // graded work: what it covers, as you wrote it
   tags: string[]; // practice sets: "induction", lower case, no "#"
   made_by: "me" | "tutor"; // practice sets
   exercises: Exercise[];
@@ -204,7 +203,7 @@ export interface SheetCreate {
 export type SheetUpdate = Partial<
   Pick<
     Sheet,
-    "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy" | "book_id" | "score" | "score_max" | "covers"
+    "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy" | "book_id" | "score" | "score_max"
   >
 >;
 export type ExerciseUpdate = Partial<Pick<Exercise, "label" | "effort" | "optional" | "status" | "confidence" | "prompt_md">>;
@@ -255,7 +254,6 @@ export interface Deadline {
   exercises_done: number;
   score: number | null;
   score_max: number | null;
-  covers: string;
 }
 
 /** An exercise you worked on, for "Continue where you left off". */

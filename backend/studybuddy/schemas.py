@@ -156,7 +156,6 @@ class SheetOut(BaseModel):
     book_id: int | None  # the textbook its exercises come from
     score: float | None  # graded work, once marked: score of score_max
     score_max: float | None
-    covers: str  # graded work: what it covers, as you wrote it
     tags: list[str]  # practice sets
     made_by: Literal["me", "tutor"]  # practice sets
     exercises: list[ExerciseOut]
@@ -186,7 +185,6 @@ class SheetUpdate(BaseModel):
     book_id: int | None = None  # a reading of the same course; null: exercises are on the sheet
     score: float | None = Field(default=None, ge=0)  # null clears it
     score_max: float | None = Field(default=None, gt=0)
-    covers: str | None = Field(default=None, max_length=500)
 
 
 class SheetComplete(BaseModel):
@@ -345,7 +343,6 @@ class DeadlineOut(BaseModel):
     exercises_done: int
     score: float | None
     score_max: float | None
-    covers: str
 
 
 class ProgressOut(BaseModel):

@@ -61,7 +61,7 @@ export function TestsPage() {
 
       <GradedSoFar tests={tests} courses={courses} />
       <p className="text-[13px] text-zinc-500">
-        Open a test to type or paste its questions and work on them next to each question; “What it covers” shows there too. The
+        Open a test to type or paste its questions and work on them next to each question. The
         tutor keeps to each test's AI rule.
       </p>
 
