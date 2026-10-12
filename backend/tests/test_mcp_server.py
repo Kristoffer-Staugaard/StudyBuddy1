@@ -173,6 +173,11 @@ async def test_prompts(api):
         assert "W41 problem 2" in p.messages[0].content.text
         p = await client.get_prompt("practice_topic", {"topic": "proof by induction"})  # course is optional
         assert "proof by induction" in p.messages[0].content.text and "create_practice_set" in p.messages[0].content.text
+        p = await client.get_prompt("check_practice", {})  # every set with something waiting
+        assert "Check my practice sets that have problems waiting" in p.messages[0].content.text
+        p = await client.get_prompt("check_practice", {"practice_set": "Sheet 3: Nested quantifiers"})
+        assert "“Sheet 3: Nested quantifiers”" in p.messages[0].content.text and "only that set" in p.messages[0].content.text
+        assert "record_practice_check" in p.messages[0].content.text
 
 
 def add_book(api, code, title, pages, toc=None):

@@ -1037,14 +1037,27 @@ def practice_sheet(course: str, sheet: str) -> str:
 
 
 @server.prompt(title="Check practice")
-def check_practice(course: str = "") -> str:
-    """Check the tutor's practice problems that are waiting for a check (use a new chat)."""
+def check_practice(course: str = "", practice_set: str = "") -> str:
+    """Check the tutor's practice problems that are waiting for a check (use a new chat).
+    practice_set: only that set, by its name or number, e.g. "Sheet 3: Nested quantifiers" or "25"."""
     where = f" for {course}" if course else ""
+    if practice_set.strip():
+        opening = (
+            f"Check my practice set “{practice_set.strip()}”{where}: only that set, and in it the problems "
+            "waiting for a check. You didn't write them: check them like a strict examiner.\n"
+            "1. Find the set with list_practice_sets (by its number, else its title; if more than one fits or "
+            "none does, show me the closest ones and ask), then get_sheet on it; it shows every problem's hints, "
+            "steps and answer and whether it waits for a check. If nothing in it is waiting, say so and stop.\n"
+        )
+    else:
+        opening = (
+            f"Check my practice sets{where} that have problems waiting for a check. You didn't write them: check "
+            "them like a strict examiner.\n"
+            "1. list_practice_sets, then get_sheet on each set made by the tutor; it shows every problem's hints, "
+            "steps and answer and whether it waits for a check.\n"
+        )
     return (
-        f"Check my practice sets{where} that have problems waiting for a check. You didn't write them: check "
-        "them like a strict examiner.\n"
-        "1. list_practice_sets, then get_sheet on each set made by the tutor; it shows every problem's hints, "
-        "steps and answer and whether it waits for a check.\n"
+        opening +
         "2. For each waiting problem: solve it yourself first, without looking at the steps. Then re-read the "
         "pages it cites (read_pages). Check that the problem makes sense and can be solved with what the course "
         "has taught by then, that every step is right and says correctly why it's allowed, that the hints don't "
