@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 from typing import Annotated
 
-from studybuddy import formula_check, notes, storage, truth_table, videos
+from studybuddy import algebra_check, formula_check, notes, storage, truth_table, videos
 from studybuddy.common import get_or_404
 from studybuddy.db import get_session
 from studybuddy.images import NotAnImage, normalize_photo
@@ -152,8 +152,11 @@ class AnswerBoxIn(BaseModel):
 
     label: str = Field(min_length=1, max_length=40, description='Which part, e.g. "(a)" or "Box 4"')
     kind: Literal["formula", "number"] = Field(
-        description='"formula": a logic formula the user builds, judged by meaning (same inner statements, any '
-        'equivalent form); "number": an exact number like 7/2. (No true/false or multiple choice: the user found '
+        description='"formula": something the user builds. A logic formula (with ∀ ∃ ¬ ∧ ∨ ⇒ ⇔) is judged by meaning '
+        '(same inner statements, any equivalent form). Algebra without those, an expression like n(2n+1) or a '
+        'statement like 2k+2 < 3^{k+1}, is judged by value: any way of writing it that works out the same is right '
+        '(for a statement, each side). Algebra may use + - * / ^, \\frac, \\sqrt, n!, \\binom and '
+        '\\sum_{i=1}^{n}, but no "…"; "number": an exact number like 7/2. (No true/false or multiple choice: the user found '
         'them too easy to learn from; ask for the formula or number that shows it instead.)'
     )
     prompt: str = Field(default="", max_length=300, description='What to enter, e.g. "The negation of (a)"')
@@ -196,7 +199,7 @@ def _checked_boxes(label: str, boxes: list[AnswerBoxIn]) -> list[dict]:
                 _number(b.answer)
             except formula_check.Unreadable as e:
                 raise PracticeError(f"{where}: {e}.") from None
-        else:
+        elif not algebra_check.looks_like_algebra(b.answer):
             try:
                 formula = formula_check.parse(b.answer)
             except formula_check.Unreadable as e:
@@ -214,6 +217,7 @@ def check_box(help: ProblemHelp, index: int, value: str) -> tuple[str, str]:
     """Your entry in one box → (result, message). An entry that can't be read isn't counted."""
     box = help.answer_boxes[index]
     kind, answer = box["kind"], box["answer"]
+    extra = ""
     if not value.strip():
         return "unreadable", "Enter something first."
     try:
@@ -225,6 +229,13 @@ def check_box(help: ProblemHelp, index: int, value: str) -> tuple[str, str]:
             result = "right" if _number(value) == _number(answer) else "wrong"
         elif kind == "choice":
             result = "right" if value.strip() == answer else "wrong"
+        elif algebra_check.looks_like_algebra(answer):
+            kind = "algebra"
+            mine_a, answer_a = algebra_check.parse(value), algebra_check.parse(answer)
+            result = "right" if algebra_check.same(mine_a, answer_a) else "wrong"
+            wanted = algebra_check.letters(answer_a)
+            if result == "wrong" and wanted and algebra_check.letters(mine_a) != wanted:
+                extra = f" The answer is written with {' and '.join(sorted(wanted))}."
         else:
             mine_f = formula_check.parse(value)
             if not formula_check.same_meaning(mine_f, formula_check.parse(answer)):
@@ -239,7 +250,7 @@ def check_box(help: ProblemHelp, index: int, value: str) -> tuple[str, str]:
     tries = (results[index] or {}).get("tries", 0) + 1
     results[index] = {"value": value, "result": result, "tries": tries}
     help.box_results = results
-    return result, BOX_MESSAGES[(kind, result)] if (kind, result) in BOX_MESSAGES else BOX_MESSAGES[result]
+    return result, (BOX_MESSAGES[(kind, result)] if (kind, result) in BOX_MESSAGES else BOX_MESSAGES[result]) + extra
 
 
 BOX_MESSAGES = {
@@ -247,6 +258,8 @@ BOX_MESSAGES = {
     ("formula", "right"): "Right: it means the same as the answer.",
     "wrong": "Not quite. Have another look, or take a hint.",
     ("formula", "wrong"): "Not quite: it doesn't mean the same as the answer. Check each quantifier and what the ¬ applies to.",
+    ("algebra", "right"): "Right: it works out to the same as the answer.",
+    ("algebra", "wrong"): "Not quite: it doesn't work out to the same as the answer. Have another look, or take a hint.",
     "inward": "It means the same, but a ¬ still stands in front of a quantifier or a bracket: move it all the way in.",
 }
 

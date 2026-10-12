@@ -598,7 +598,7 @@ _PROBLEM_FORMAT = (
     "builds on (sources). Every problem has 'What is this asking?' (asking): the question in plain words, what "
     "each symbol stands for, and what a finished answer looks like, never how to solve it; the user often can't "
     "tell what an exercise wants. Give every part whose answer is a formula or a number an answer box "
-    "(answer_boxes; formulas are judged by meaning, so write the statements inside as the problem does); no "
+    "(answer_boxes; logic formulas are judged by meaning, so write the statements inside as the problem does, and algebra like n(2n+1) by value, so any way of writing it that works out the same is right); no "
     "true/false or multiple choice. Explanations and proofs stay unboxed. "
     "Everything you write waits for a check in a new chat (prompt 'Check practice')."
 )

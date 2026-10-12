@@ -398,6 +398,7 @@ async def test_answer_boxes_are_checked_at_once_without_giving_the_answer_away(a
         {"label": "(b)", "kind": "formula", "prompt": "Negate A", "negation_inward": True,
          "answer": r"\exists x \in \mathbb{Z}^+ : \forall y \in \mathbb{Z}^+ : x + y \neq 2"},
         {"label": "(c)", "kind": "number", "answer": "7/2"},
+        {"label": "(d)", "kind": "formula", "answer": r"1 - \frac{1}{3^n}"},
     ]
     async with Client(mcp_server.server) as client:
         made = texts(await client.call_tool("create_practice_set", {"title": "Boxes", "course": "DS820", "problems": [
@@ -417,10 +418,12 @@ async def test_answer_boxes_are_checked_at_once_without_giving_the_answer_away(a
         unreadable = check(0, r"\exists x : (")
         right_formula = check(0, r"\exists x\in\mathbb{Z}^{+}:\forall y\in\mathbb{Z}^{+}:x+y\ne2")
         wrong_number, number = check(1, "3"), check(1, r"\frac{7}{2}")
+        algebra = check(2, r"\frac{3^{n}-1}{3^{n}}")  # algebra is right however it's written
+        other_letter, with_equals = check(2, r"1-\frac{1}{3^{k}}"), check(2, r"s=1-\frac{1}{3^{n}}")
         missing = api.post(f"/api/exercises/{ex}/help/boxes/9", json={"value": "x"})
         sheet = texts(await client.call_tool("get_sheet", {"sheet_id": set_id}))
 
-    assert [b["kind"] for b in shown["boxes"]] == ["formula", "number"]
+    assert [b["kind"] for b in shown["boxes"]] == ["formula", "number", "formula"]
     assert "answer" not in str(shown["boxes"]).replace("negation_inward", "")  # the right answers stay on the server
     assert bad_formula.is_error and "can't read the formula" in texts(bad_formula)
     assert no_true_false.is_error  # only answers you build: formulas and numbers
@@ -429,6 +432,9 @@ async def test_answer_boxes_are_checked_at_once_without_giving_the_answer_away(a
     assert unreadable["result"] == "unreadable"
     assert right_formula["result"] == "right" and right_formula["help"]["boxes"][0]["tries"] == 3  # the unreadable one didn't count
     assert (wrong_number["result"], number["result"]) == ("wrong", "right")
+    assert algebra["result"] == "right" and "works out to the same" in algebra["message"]
+    assert other_letter["result"] == "wrong" and "written with n" in other_letter["message"]
+    assert with_equals["result"] == "unreadable" and "leave out" in with_equals["message"]
     assert missing.status_code == 404
     assert "Answer box (b) [formula] Negate A (no ¬ in front of a quantifier or bracket)" in sheet
     assert "user's latest: 7/2" not in sheet and "after 2 tries" in sheet
