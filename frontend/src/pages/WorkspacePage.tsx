@@ -191,6 +191,9 @@ export function WorkspacePage() {
   );
 }
 
+/** What the left side can show: the exercise from the book, the notes, or a PDF (its material id). */
+type View = "book" | "notes" | number;
+
 /** The left side for a teacher's sheet: the exercise cut out of the textbook (when it's from the
  * book), the sheet's PDF, or any other PDF of the course. */
 function SheetSide(props: {
@@ -214,6 +217,13 @@ function SheetSide(props: {
   const showBook = !showNotes && exerciseFromBook && exercise && (choice === "book" || choice === null);
   const tab = (active: boolean) =>
     `rounded-md px-2.5 py-1 text-sm ${active ? "bg-zinc-800 text-white" : "text-zinc-400 hover:text-white"}`;
+
+  // Every view you've opened stays on the page in its own scrolling pane, hidden while another is
+  // shown, so coming back to it finds it where you left it (scroll position, search, open rows).
+  const shown: View | null = showNotes ? "notes" : showBook ? "book" : pdf;
+  const [opened, setOpened] = useState<View[]>([]);
+  if (shown !== null && !opened.includes(shown)) setOpened([...opened, shown]);
+  const panes = opened.filter((v) => (v === "notes" ? !!course && !!exercise : v === "book" ? exerciseFromBook && !!exercise : true));
 
   return (
     <>
@@ -261,16 +271,20 @@ function SheetSide(props: {
           </a>
         )}
       </div>
-      <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-zinc-900/60 p-2">
-        {showNotes ? (
-          <ExerciseNotes exerciseId={exercise.id} exerciseLabel={exercise.label} courseId={course.id} courseCode={course.code} slug={props.slug} />
-        ) : showBook ? (
-          <BookView exerciseId={exercise.id} slug={props.slug} />
-        ) : pdf !== null ? (
-          <PdfViewer key={pdf} url={materialFileUrl(pdf)} />
-        ) : (
-          <p className="p-6 text-sm text-zinc-500">This sheet has no PDF. Upload course material to show it here.</p>
-        )}
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl bg-zinc-900/60">
+        {panes.map((v) => (
+          // "invisible", not "hidden": a pane that isn't laid out forgets how far it was scrolled.
+          <div key={v} className={`absolute inset-0 overflow-y-auto overscroll-contain p-2 ${v === shown ? "" : "invisible"}`}>
+            {v === "notes" ? (
+              <ExerciseNotes exerciseId={exercise!.id} exerciseLabel={exercise!.label} courseId={course!.id} courseCode={course!.code} slug={props.slug} />
+            ) : v === "book" ? (
+              <BookView exerciseId={exercise!.id} slug={props.slug} />
+            ) : (
+              <PdfViewer url={materialFileUrl(v)} />
+            )}
+          </div>
+        ))}
+        {shown === null && <p className="p-6 text-sm text-zinc-500">This sheet has no PDF. Upload course material to show it here.</p>}
       </div>
     </>
   );
