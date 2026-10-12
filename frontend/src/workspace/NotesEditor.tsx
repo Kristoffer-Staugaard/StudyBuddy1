@@ -4,7 +4,7 @@
 import type { Editor, JSONContent } from "@tiptap/core";
 import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor, useEditorState } from "@tiptap/react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import "katex/dist/katex.min.css";
 
@@ -107,6 +107,55 @@ export function NotesEditor({ markdown, onChange, placeholder = "Write your answ
   const [imageError, setImageError] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
+  // The equation and truth table panels stay under the toolbar however far down a long note
+  // you are, with the place they're for (the cursor, or what's being edited) in view below them.
+  const pinned = useRef<HTMLDivElement>(null);
+  const panelOpen = equation !== null || truthTable !== null;
+  const panelFor = equation ? equation.pos : truthTable ? truthTable.from : null;
+  // While a panel is open: how tall the pinned bar is, and the browser's own scroll adjusting
+  // (which is switched off meanwhile, so the two don't both move the text).
+  const pinnedHeight = useRef<number | null>(null);
+  const anchoring = useRef<{ scroller: HTMLElement; was: string } | null>(null);
+  const restoreAnchoring = () => {
+    if (anchoring.current) anchoring.current.scroller.style.overflowAnchor = anchoring.current.was;
+    anchoring.current = null;
+  };
+  useLayoutEffect(() => {
+    const bar = pinned.current;
+    if (!bar || !editor) return;
+    const scroller = scrollParent(bar);
+    if (!panelOpen) {
+      // Closed: the text moved up by the panel's height, so scroll up with it.
+      if (pinnedHeight.current !== null) scroller.scrollTop -= pinnedHeight.current - bar.offsetHeight;
+      pinnedHeight.current = null;
+      restoreAnchoring();
+      return;
+    }
+    anchoring.current ??= { scroller, was: scroller.style.overflowAnchor };
+    scroller.style.overflowAnchor = "none";
+    const keepInView = () => {
+      const page = scroller === document.scrollingElement;
+      const top = page ? 0 : scroller.getBoundingClientRect().top;
+      const bottom = page ? window.innerHeight : scroller.getBoundingClientRect().bottom;
+      // Never so tall that the text is gone: the panel's middle scrolls instead.
+      bar.style.maxHeight = `${Math.max(bottom - top - TEXT_LEFT_IN_VIEW, 200)}px`;
+      pinnedHeight.current = bar.offsetHeight;
+      const end = editor.state.doc.content.size;
+      const at = editor.view.coordsAtPos(Math.min(panelFor ?? (hadFocus.current ? editor.state.selection.from : end), end));
+      const under = bar.getBoundingClientRect().bottom + 8;
+      if (at.top < under) scroller.scrollTop -= under - at.top;
+      else if (at.bottom > bottom - 8) scroller.scrollTop += at.bottom - (bottom - 8);
+    };
+    // Again when the panel grows: the equation editor loading, a line or a row added.
+    const resized = new ResizeObserver(keepInView);
+    resized.observe(bar);
+    return () => {
+      resized.disconnect();
+      bar.style.maxHeight = "";
+    };
+  }, [panelOpen, panelFor, editor]);
+  useEffect(() => restoreAnchoring, []);
+
   if (!editor) return null;
   const atCursor = () => {
     // Moved first, on its own: the equation commands go by the cursor from before their chain.
@@ -168,14 +217,35 @@ export function NotesEditor({ markdown, onChange, placeholder = "Write your answ
 
   return (
     <div className={fill ? "flex flex-1 flex-col gap-3" : "space-y-3"}>
-      <Toolbar
-        editor={editor}
-        onTruthTable={() => setTruthTable({ table: emptyTable(), from: null, to: null })}
-        truthTableOpen={truthTable !== null}
-        onEquation={() => setEquation({ latex: "", kind: "inline", pos: null })}
-        equationOpen={equation !== null}
-        onPicture={onImage && (() => picker.current?.click())}
-      />
+      {/* Sticks to the top while the answer scrolls, so it's always in reach. */}
+      <div ref={pinned} className="sticky top-0 z-10 -mx-1 flex flex-col gap-3 bg-zinc-950/95 px-1 py-1 backdrop-blur">
+        <Toolbar
+          editor={editor}
+          onTruthTable={() => setTruthTable({ table: emptyTable(), from: null, to: null })}
+          truthTableOpen={truthTable !== null}
+          onEquation={() => setEquation({ latex: "", kind: "inline", pos: null })}
+          equationOpen={equation !== null}
+          onPicture={onImage && (() => picker.current?.click())}
+        />
+        {equation && (
+          <EquationEditor
+            key={equation.pos ?? "new"}
+            initial={equation}
+            isNew={equation.pos === null}
+            onSave={saveEquation}
+            onDelete={deleteEquation}
+            onCancel={() => setEquation(null)}
+          />
+        )}
+        {truthTable && (
+          <TruthTableEditor
+            initial={truthTable.table}
+            isNew={truthTable.from === null}
+            onCancel={() => setTruthTable(null)}
+            onSave={saveTruthTable}
+          />
+        )}
+      </div>
       {onImage && (
         <input
           ref={picker}
@@ -199,24 +269,6 @@ export function NotesEditor({ markdown, onChange, placeholder = "Write your answ
         onEditTruthTable={(found) => setTruthTable(found)}
         truthTableOpen={truthTable !== null}
       />
-      {equation && (
-        <EquationEditor
-          key={equation.pos ?? "new"}
-          initial={equation}
-          isNew={equation.pos === null}
-          onSave={saveEquation}
-          onDelete={deleteEquation}
-          onCancel={() => setEquation(null)}
-        />
-      )}
-      {truthTable && (
-        <TruthTableEditor
-          initial={truthTable.table}
-          isNew={truthTable.from === null}
-          onCancel={() => setTruthTable(null)}
-          onSave={saveTruthTable}
-        />
-      )}
       <div
         className={`rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 ${
           fill ? "flex flex-1 flex-col [&_.ProseMirror]:flex-1" : ""
@@ -226,6 +278,17 @@ export function NotesEditor({ markdown, onChange, placeholder = "Write your answ
       </div>
     </div>
   );
+}
+
+// How much of the pane an open panel always leaves for the text.
+const TEXT_LEFT_IN_VIEW = 112;
+
+/** What scrolls the notes: the pane they're in, or else the page. */
+function scrollParent(el: HTMLElement): HTMLElement {
+  for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 }
 
 function Toolbar(props: {
@@ -257,8 +320,7 @@ function Toolbar(props: {
   const run = (f: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>) => f(editor.chain().focus()).run();
 
   return (
-    // Sticks to the top while the answer scrolls, so it's always in reach.
-    <div className="sticky top-0 z-10 -mx-1 bg-zinc-950/95 px-1 py-1 backdrop-blur">
+    <div className="shrink-0">
       <div role="toolbar" aria-label="Formatting" className="flex flex-wrap items-center gap-1">
         <Tool label="Undo (⌘Z)" onClick={() => run((c) => c.undo())} disabled={!state.canUndo}>↶</Tool>
         <Tool label="Redo (⌘⇧Z)" onClick={() => run((c) => c.redo())} disabled={!state.canRedo}>↷</Tool>
@@ -391,9 +453,14 @@ function NumberingMenu({ editor }: { editor: Editor }) {
   );
 }
 
+const SYMBOLS_MENU_WIDTH = 256; // w-64
+
 /** ¬ ∧ ∨ ⇒ … typed straight into the text, from a small menu (stays open for several). */
 function SymbolsMenu({ editor }: { editor: Editor }) {
   const [open, setOpen] = useState(false);
+  // Opens leftwards from the button, unless the button has wrapped to the start of a toolbar
+  // row: then the menu would stick out of the pane, so it opens rightwards.
+  const [side, setSide] = useState<"left-0" | "right-0">("right-0");
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -406,13 +473,21 @@ function SymbolsMenu({ editor }: { editor: Editor }) {
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
+  const toggle = () => {
+    const toolbar = box.current?.closest("[role=toolbar]");
+    if (!open && box.current && toolbar) {
+      const room = box.current.getBoundingClientRect().right - toolbar.getBoundingClientRect().left;
+      setSide(room < SYMBOLS_MENU_WIDTH ? "left-0" : "right-0");
+    }
+    setOpen(!open);
+  };
   return (
     <div ref={box} className="relative">
-      <Tool label="Insert a symbol: ¬ ∧ ∨ ⇒ ∀ ∃ ∈ …" active={open} onClick={() => setOpen(!open)}>
+      <Tool label="Insert a symbol: ¬ ∧ ∨ ⇒ ∀ ∃ ∈ …" active={open} onClick={toggle}>
         ¬∧ Symbols ▾
       </Tool>
       {open && (
-        <div className="absolute top-full right-0 z-20 mt-1 grid w-64 grid-cols-7 gap-0.5 rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl" aria-label="Symbols">
+        <div className={`absolute top-full ${side} z-20 mt-1 grid w-64 grid-cols-7 gap-0.5 rounded-lg border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl`} aria-label="Symbols">
           {SYMBOLS.map((s) => (
             <button
               key={s}

@@ -2,9 +2,10 @@
 // the column headings (symbols from the buttons), and click cells through T → F → empty.
 // A panel in the answer column, not a dialog, so the exercise stays in view next to it.
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import { useConfirm } from "../components/Confirm";
+import { Hint } from "./EquationEditor";
 import { fillPattern, MAX_COLUMNS, MAX_ROWS, nextValue, type Cell, type TruthTable } from "./truthTable";
 
 const SYMBOLS = ["¬", "∧", "∨", "⊕", "⇒", "⇔", "→", "↔", "≡", "(", ")"];
@@ -26,12 +27,6 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
   const changed = JSON.stringify(table) !== JSON.stringify(initial);
   const confirm = useConfirm();
   const cancel = async () => (!changed || (await confirm("Discard the changes to this table?", { action: "Discard" }))) && onCancel();
-
-  // Opened from "Edit table" further down the notes: bring the panel into view.
-  const panel = useRef<HTMLElement>(null);
-  useEffect(() => {
-    panel.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); // returns a Promise in Chrome: not a cleanup
-  }, []);
 
   const columns = table.headers.length;
   const rows = table.rows.length;
@@ -88,7 +83,6 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
 
   return (
     <section
-      ref={panel}
       aria-label="Truth table"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
@@ -96,19 +90,30 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
           cancel();
         }
       }}
-      className="scroll-mt-4 rounded-xl border-2 border-sky-300 bg-white dark:border-sky-900 dark:bg-zinc-900"
+      className="flex min-h-0 flex-col rounded-xl border-2 border-sky-300 bg-white dark:border-sky-900 dark:bg-zinc-900"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
-        <h2 className="font-semibold">Truth table</h2>
-        <div className="flex flex-wrap items-center gap-1.5 text-sm">
-          <SizeButton onClick={addColumn} disabled={columns >= MAX_COLUMNS}>+ column</SizeButton>
-          <SizeButton onClick={() => removeColumn(columns - 1)} disabled={columns <= 1}>− column</SizeButton>
-          <SizeButton onClick={addRow} disabled={rows >= MAX_ROWS}>+ row</SizeButton>
-          <SizeButton onClick={() => removeRow(rows - 1)} disabled={rows <= 1}>− row</SizeButton>
+      {/* One bar: the table's size, how to fill it in, and the buttons that finish it. */}
+      <header className="flex flex-wrap items-center gap-1.5 border-b border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
+        <SizeButton onClick={addColumn} disabled={columns >= MAX_COLUMNS}>+ column</SizeButton>
+        <SizeButton onClick={() => removeColumn(columns - 1)} disabled={columns <= 1}>− column</SizeButton>
+        <SizeButton onClick={addRow} disabled={rows >= MAX_ROWS}>+ row</SizeButton>
+        <SizeButton onClick={() => removeRow(rows - 1)} disabled={rows <= 1}>− row</SizeButton>
+        <Hint text="Click a cell to cycle T → F → empty, or use the arrow keys and type T or F (1 or 0); Backspace empties it." />
+        <div className="ml-auto flex items-center gap-1">
+          <button type="button" onClick={cancel} className="rounded-md px-2.5 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => onSave(table)}
+            className="rounded-md bg-zinc-900 px-2.5 py-1 font-medium text-white dark:bg-white dark:text-zinc-900"
+          >
+            {isNew ? "Insert" : "Update"}
+          </button>
         </div>
       </header>
 
-      <div className="space-y-4 px-5 py-4">
+      <div className="min-h-0 space-y-2 overflow-y-auto px-3 py-2">
         <div className="flex flex-wrap items-center gap-1">
           <span className="mr-1 text-xs text-zinc-500">Symbols for the headings:</span>
           {SYMBOLS.map((s) => (
@@ -145,6 +150,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
                       />
                       {columns > 1 && (
                         <button
+                          type="button"
                           onClick={() => removeColumn(c)}
                           title="Remove this column"
                           className="px-1 text-xs text-zinc-400 hover:text-rose-600"
@@ -164,6 +170,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
                   {row.map((cell, c) => (
                     <td key={c} className="p-0.5 text-center">
                       <button
+                        type="button"
                         id={`tt-${r}-${c}`}
                         onClick={() => setCell(r, c, nextValue(cell))}
                         onKeyDown={(e) => onCellKey(e, r, c)}
@@ -182,7 +189,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
                   ))}
                   <td className="pl-1">
                     {rows > 1 && (
-                      <button onClick={() => removeRow(r)} title="Remove this row" className="px-1 text-xs text-zinc-400 hover:text-rose-600">
+                      <button type="button" onClick={() => removeRow(r)} title="Remove this row" className="px-1 text-xs text-zinc-400 hover:text-rose-600">
                         ×
                       </button>
                     )}
@@ -192,10 +199,6 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
             </tbody>
           </table>
         </div>
-
-        <p className="text-xs text-zinc-500">
-          Click a cell to cycle T → F → empty, or use the arrow keys and type T or F (1 or 0); Backspace empties it.
-        </p>
 
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-zinc-500">Fill the T/F pattern in the first</span>
@@ -221,17 +224,6 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
         </div>
       </div>
 
-      <footer className="flex justify-end gap-2 border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
-        <button onClick={cancel} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
-          Cancel
-        </button>
-        <button
-          onClick={() => onSave(table)}
-          className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900"
-        >
-          {isNew ? "Insert into notes" : "Update table"}
-        </button>
-      </footer>
     </section>
   );
 }
@@ -239,6 +231,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
 function SizeButton({ onClick, disabled, children }: { onClick: () => void; disabled?: boolean; children: string }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
       className="rounded-md border border-zinc-300 px-2 py-0.5 hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-800"

@@ -3,7 +3,8 @@
 // fractions and matrices. Stored as LaTeX in the notes, but you never see or type it.
 // Enter starts a new line, for working something out step by step: one box per line, saved
 // together as one equation lined up at the = signs (equationLines.ts).
-// A panel in the answer column like the truth table editor, so the exercise stays in view.
+// A panel in the answer column like the truth table editor, so the exercise stays in view; the
+// notes editor keeps it under the toolbar, and its middle scrolls when there's little room.
 
 import type { MathfieldElement, Selector } from "mathlive";
 import { useEffect, useRef, useState } from "react";
@@ -68,6 +69,37 @@ const MATRIX_COMMANDS: [string, Selector][] = [
   ["+ row", "addRowAfter"], ["+ column", "addColumnAfter"], ["− row", "removeRow"], ["− column", "removeColumn"],
 ];
 
+const HOW_TO_TYPE =
+  "Type as you'd write it: ^ raises (x^2), _ lowers (a_n), / makes a fraction, and the arrow keys move between boxes. " +
+  "Enter starts a new line, for working it out step by step; the lines are lined up at their = signs. Or use the buttons.";
+
+/** A small ? that shows how to use a panel, on hover or when clicked (click again to hide it). */
+export function Hint({ text }: { text: string }) {
+  const [hovered, setHovered] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  return (
+    <span className="relative flex" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+      <button
+        type="button"
+        aria-label="How to use this"
+        aria-expanded={hovered || pinned}
+        onMouseDown={(e) => e.preventDefault()} // keep the cursor where it is
+        onClick={() => setPinned((p) => !p)}
+        className={`flex size-5 items-center justify-center rounded-full border text-xs ${
+          pinned ? "border-zinc-500 text-zinc-900 dark:text-white" : "border-zinc-300 text-zinc-500 dark:border-zinc-700"
+        }`}
+      >
+        ?
+      </button>
+      {(hovered || pinned) && (
+        <span role="tooltip" className="absolute top-full left-0 z-20 mt-1 w-72 rounded-lg border border-zinc-700 bg-zinc-900 p-2.5 text-xs leading-relaxed text-zinc-200 shadow-xl">
+          {text}
+        </span>
+      )}
+    </span>
+  );
+}
+
 interface Props {
   initial: { latex: string; kind: EquationKind };
   isNew: boolean;
@@ -128,7 +160,6 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
       MathfieldElement.soundsDirectory = null; // no clicks
       setMathfield(() => MathfieldElement); // (a class is a function, which useState would call)
     })();
-    panel.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
     return () => {
       cancelled = true;
     };
@@ -236,14 +267,15 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
           cancel();
         }
       }}
-      className="rounded-xl border-2 border-violet-300 bg-white dark:border-violet-900 dark:bg-zinc-900"
+      className="flex min-h-0 flex-col rounded-xl border-2 border-violet-300 bg-white dark:border-violet-900 dark:bg-zinc-900"
     >
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
-        <h2 className="font-semibold">Equation</h2>
+      {/* One bar: where it goes, how to type it, and the buttons that finish it. */}
+      <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
         <div role="radiogroup" aria-label="Where the equation goes" className="flex rounded-lg bg-zinc-100 p-0.5 text-sm dark:bg-zinc-800">
           {(["inline", "block"] as EquationKind[]).map((k) => (
             <button
               key={k}
+              type="button"
               role="radio"
               aria-checked={where === k}
               disabled={severalLines && k === "inline"}
@@ -255,19 +287,48 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
             </button>
           ))}
         </div>
+        <Hint text={HOW_TO_TYPE} />
+        <div className="ml-auto flex items-center gap-1">
+          {!isNew && onDelete && (
+            <button type="button" onClick={onDelete} className="rounded-md px-2.5 py-1 text-sm text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950">
+              Delete
+            </button>
+          )}
+          <button type="button" onClick={cancel} className="rounded-md px-2.5 py-1 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => onSave(latex, where)}
+            disabled={empty}
+            className="rounded-md bg-zinc-900 px-2.5 py-1 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900"
+          >
+            {isNew ? "Insert" : "Update"}
+          </button>
+        </div>
       </header>
 
-      <div className="space-y-3 px-5 py-4">
-        <div className="space-y-1.5">
+      <div className="min-h-0 space-y-2 overflow-y-auto px-3 py-2">
+        <div className="space-y-1">
           {!Mathfield ? (
-            <p className="rounded-lg border border-zinc-300 px-3 py-3 text-sm text-zinc-500 dark:border-zinc-700">Loading the equation editor…</p>
+            <p className="rounded-lg border border-zinc-300 px-3 py-2 text-sm text-zinc-500 dark:border-zinc-700">Loading the equation editor…</p>
           ) : (
             lines.map((line) => (
               <div
                 key={line.id}
-                className="equation-field flex items-center gap-1 rounded-lg border border-zinc-300 px-2 py-1 focus-within:border-violet-400 dark:border-zinc-700 dark:focus-within:border-violet-700"
+                className="equation-field flex items-center gap-1 rounded-lg border border-zinc-300 px-2 py-0.5 focus-within:border-violet-400 dark:border-zinc-700 dark:focus-within:border-violet-700"
               >
                 <LineField Mathfield={Mathfield} id={line.id} initial={line.latex} setup={setup} />
+                <button
+                  type="button"
+                  title="New line below (Enter)"
+                  aria-label="New line below"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => addLine(line.id)}
+                  className="rounded-md px-2 py-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                >
+                  +
+                </button>
                 {lines.length > 1 && (
                   <button
                     type="button"
@@ -283,25 +344,7 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
               </div>
             ))
           )}
-          {Mathfield && (
-            <button
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                const mf = target();
-                addLine(mf ? lineId(mf) : lines[lines.length - 1].id);
-              }}
-              className="rounded-md px-2 py-1 text-sm text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white"
-            >
-              + New line
-            </button>
-          )}
         </div>
-        <p className="text-xs text-zinc-500">
-          Type as you'd write it: <b>^</b> raises (x^2), <b>_</b> lowers (a_n), <b>/</b> makes a fraction, and the arrow keys
-          move between boxes. <b>Enter</b> starts a new line, for working it out step by step; the lines are lined up at their
-          = signs. Or use the buttons.
-        </p>
 
         <div>
           <div role="tablist" className="flex flex-wrap gap-1 border-b border-zinc-200 dark:border-zinc-800">
@@ -320,7 +363,7 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
               </button>
             ))}
           </div>
-          <div className="flex flex-wrap gap-1 pt-2">
+          <div className="flex flex-wrap gap-1 pt-1.5">
             {GROUPS[group].buttons.map(([label, template, title]) => (
               <button
                 key={title}
@@ -356,27 +399,6 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
         </div>
       </div>
 
-      <footer className="flex items-center justify-between gap-2 border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
-        <div>
-          {!isNew && onDelete && (
-            <button onClick={onDelete} className="rounded-md px-3 py-1.5 text-sm text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950">
-              Delete equation
-            </button>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <button onClick={cancel} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
-            Cancel
-          </button>
-          <button
-            onClick={() => onSave(latex, where)}
-            disabled={empty}
-            className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900"
-          >
-            {isNew ? "Insert equation" : "Update equation"}
-          </button>
-        </div>
-      </footer>
     </section>
   );
 }
