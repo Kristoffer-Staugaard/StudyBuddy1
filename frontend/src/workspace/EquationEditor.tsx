@@ -129,6 +129,7 @@ function LineField({ Mathfield, id, initial, setup }: { Mathfield: Mathfield; id
     host.current!.appendChild(mf); // most settings only work once it's on the page
     mf.mathVirtualKeyboardPolicy = "manual"; // the buttons below instead of the on-screen keyboard
     mf.menuItems = [];
+    mf.mathModeSpace = "\\:"; // the space bar makes a space (MathLive ignores it otherwise)
     mf.value = initial;
     mf.dataset.line = String(id);
     setup(mf);

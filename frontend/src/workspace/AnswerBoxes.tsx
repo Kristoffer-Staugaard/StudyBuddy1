@@ -175,6 +175,7 @@ function FormulaInput({ initial, busy, onCheck }: { initial: string; busy: boole
       host.current!.appendChild(mf);
       mf.mathVirtualKeyboardPolicy = "manual";
       mf.menuItems = [];
+      mf.mathModeSpace = "\\:";
       mf.value = initial;
       mf.className = "block w-full rounded-md border border-zinc-700 bg-zinc-950 px-2 py-1 text-base";
       mf.addEventListener("input", () => setValue(mf!.value));
