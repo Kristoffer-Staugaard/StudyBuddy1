@@ -185,7 +185,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
         />
       )}
 
-      {tab === "draw" && <ScratchPad exerciseId={exercise.id} />}
+      {tab === "draw" && <ScratchPad exerciseId={exercise.id} onSave={(picture) => upload([picture])} />}
       <Calculator />
     </div>
   );

@@ -1,6 +1,7 @@
 // Scratch paper for one exercise: draw with the mouse or trackpad, freehand or with straight
-// lines, arrows, boxes and circles. Nothing is saved. Each exercise keeps its own sheet while the
-// app is open; a reload gives you clean paper.
+// lines, arrows, boxes and circles, and shade any area the lines close off. Nothing is saved by
+// itself: each exercise keeps its own sheet while the app is open, and a reload gives you clean paper. "Save to answer" adds the drawing to
+// the exercise's photos as a picture.
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 
@@ -12,19 +13,37 @@ interface Stroke {
   width: number;
   shape?: Shape; // none: a freehand line
 }
-type Tool = "pen" | Shape | "eraser";
+/** One row of a shaded area: the pixels x0..x1 at height y. */
+export type Run = [y: number, x0: number, x1: number];
+/** A shaded area: what the lines closed off around the click when it was filled. */
+interface Patch {
+  runs: Run[];
+  color: string;
+}
+type Mark = Stroke | Patch;
+const isPatch = (m: Mark): m is Patch => "runs" in m;
+const isStroke = (m: Mark): m is Stroke => !isPatch(m);
+type Tool = "pen" | Shape | "fill" | "eraser";
 interface Sheet {
-  steps: Stroke[][]; // every state so far, for undo and redo
+  steps: Mark[][]; // every state so far, for undo and redo
   at: number;
 }
 
-const sheets = new Map<number, Sheet>();
+// (Kept when this file is edited while the app runs, so development doesn't wipe your paper.)
+const sheets: Map<number, Sheet> = import.meta.hot?.data.sheets ?? new Map();
+if (import.meta.hot) import.meta.hot.data.sheets = sheets;
 
 const COLORS = [
   { name: "White", value: "#e6edf3" },
-  { name: "Blue", value: "#60a5fa" },
-  { name: "Green", value: "#4ade80" },
+  { name: "Grey", value: "#8b98a8" },
   { name: "Red", value: "#fb7185" },
+  { name: "Orange", value: "#fb923c" },
+  { name: "Yellow", value: "#facc15" },
+  { name: "Green", value: "#4ade80" },
+  { name: "Teal", value: "#2dd4bf" },
+  { name: "Blue", value: "#60a5fa" },
+  { name: "Purple", value: "#a78bfa" },
+  { name: "Pink", value: "#f472b6" },
 ];
 const WIDTHS = [
   { name: "Thin", value: 2 },
@@ -36,9 +55,12 @@ const TOOLS: { id: Tool; name: string; hint?: string }[] = [
   { id: "arrow", name: "Arrow", hint: "Drag from tail to tip. Hold Shift for level, upright or 45°." },
   { id: "box", name: "Box", hint: "Drag from corner to corner. Hold Shift for a square." },
   { id: "circle", name: "Circle", hint: "Drag from corner to corner. Hold Shift for a perfect circle." },
+  { id: "fill", name: "Fill", hint: "Click inside any closed area (a grid square, a circle, where two circles overlap) to shade it in the chosen colour. Click it again to take the shading away." },
   { id: "eraser", name: "Eraser" },
 ];
 const ERASER = 10; // radius in px
+const PAPER = "#09090b";
+const MARGIN = 24; // around a saved drawing
 const SMALLEST = 3; // a shape dragged less far than this was a slip of the finger
 const ROOM_BELOW = 400; // the paper always continues this far past the lowest line
 
@@ -110,8 +132,54 @@ function distanceToSegment([px, py]: Point, [ax, ay]: Point, [bx, by]: Point): n
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** Does the eraser at `p` touch this stroke? */
-export function touches(stroke: Stroke, p: Point, radius = ERASER): boolean {
+/** The area around `seed` that the walls close off, row by row; null when the seed is on a wall
+ * or the area runs out to the edge of the paper (nothing closes it off). `walls` has one entry per
+ * pixel of a width × height paper, 1 where there's ink. */
+export function flood(walls: Uint8Array, width: number, height: number, [sx, sy]: Point): Run[] | null {
+  const open = (x: number, y: number) => !walls[y * width + x] && !seen[y * width + x];
+  const seen = new Uint8Array(width * height);
+  if (sx < 0 || sy < 0 || sx >= width || sy >= height || walls[sy * width + sx]) return null;
+  const runs: Run[] = [];
+  const todo: Point[] = [[sx, sy]];
+  while (todo.length) {
+    const [x, y] = todo.pop()!;
+    if (!open(x, y)) continue;
+    let [x0, x1] = [x, x];
+    while (x0 > 0 && open(x0 - 1, y)) x0--;
+    while (x1 < width - 1 && open(x1 + 1, y)) x1++;
+    if (x0 === 0 || x1 === width - 1 || y === 0 || y === height - 1) return null;
+    seen.fill(1, y * width + x0, y * width + x1 + 1);
+    runs.push([y, x0, x1]);
+    for (const ny of [y - 1, y + 1]) {
+      for (let nx = x0; nx <= x1; nx++) {
+        if (open(nx, ny) && (nx === x0 || !open(nx - 1, ny))) todo.push([nx, ny]);
+      }
+    }
+  }
+  return runs;
+}
+
+/** A shaded area's SVG path: each row a pixel bigger all round, so it tucks in under the lines. */
+export function patchPath(runs: Run[]): string {
+  return runs.map(([y, x0, x1]) => `M${x0 - 1} ${y - 1}h${x1 - x0 + 3}v3h${x0 - x1 - 3}z`).join("");
+}
+
+const inPatch = (patch: Patch, [px, py]: Point) => patch.runs.some(([y, x0, x1]) => y === Math.floor(py) && x0 <= px && px < x1 + 1);
+
+/** Fill at `p`: takes the shading there away if it has this colour already, else shades the
+ * closed area around `p` (`region` works it out; null if nothing closes it off), replacing any
+ * shading there. Null when there's nothing to do. */
+export function fillAt(marks: Mark[], p: Point, color: string, region: () => Run[] | null): Mark[] | null {
+  const i = marks.findLastIndex((m) => isPatch(m) && inPatch(m, p));
+  if (i >= 0 && marks[i].color === color) return marks.filter((_, at) => at !== i);
+  const runs = region();
+  if (runs) return [...marks.filter((_, at) => at !== i), { runs, color }];
+  return i >= 0 ? marks.map((m, at) => (at === i ? { ...m, color } : m)) : null;
+}
+
+/** Does the eraser at `p` touch this line, or is its middle on this shaded area? */
+export function touches(stroke: Mark, p: Point, radius = ERASER): boolean {
+  if (isPatch(stroke)) return inPatch(stroke, p);
   const reach = radius + stroke.width / 2;
   // A shape is hit on its outline, so you can erase something drawn inside a box or circle.
   return (stroke.shape ? pieces(stroke) : [stroke.points]).some((pts) => {
@@ -123,26 +191,87 @@ export function touches(stroke: Stroke, p: Point, radius = ERASER): boolean {
   });
 }
 
-export function ScratchPad({ exerciseId }: { exerciseId: number }) {
+const pathOf = (s: Stroke) => (s.shape ? shapePath(s) : strokePath(s.points));
+
+/** Where there's ink on a width × height paper (for `flood`): the lines drawn a touch wider than
+ * they look, so a fill can't seep through a thin slanted one. */
+function inked(strokes: Stroke[], width: number, height: number): Uint8Array {
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [width, height];
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  [ctx.lineCap, ctx.lineJoin] = ["round", "round"];
+  for (const s of strokes) {
+    ctx.lineWidth = s.width + 1;
+    ctx.stroke(new Path2D(pathOf(s)));
+  }
+  const pixels = ctx.getImageData(0, 0, width, height).data;
+  return Uint8Array.from({ length: width * height }, (_, i) => (pixels[i * 4 + 3] > 40 ? 1 : 0));
+}
+
+/** The drawing as a standalone SVG picture, cut to what's drawn plus a margin. */
+export function drawingSvg(marks: Mark[]): { svg: string; width: number; height: number } {
+  const xs = marks.flatMap((m) => (isPatch(m) ? m.runs.flatMap((r) => [r[1], r[2]]) : m.points.map((p) => p[0])));
+  const ys = marks.flatMap((m) => (isPatch(m) ? m.runs.map((r) => r[0]) : m.points.map((p) => p[1])));
+  const [left, top] = [Math.floor(Math.min(...xs)) - MARGIN, Math.floor(Math.min(...ys)) - MARGIN];
+  const [width, height] = [Math.ceil(Math.max(...xs)) + MARGIN - left, Math.ceil(Math.max(...ys)) + MARGIN - top];
+  const patches = marks.filter(isPatch).map((m) => `<path d="${patchPath(m.runs)}" fill="${m.color}"/>`);
+  const lines = marks
+    .filter(isStroke)
+    .map((s) => `<path d="${pathOf(s)}" stroke="${s.color}" stroke-width="${s.width}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>`);
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${left} ${top} ${width} ${height}">` +
+    `<rect x="${left}" y="${top}" width="${width}" height="${height}" fill="${PAPER}"/>${[...patches, ...lines].join("")}</svg>`;
+  return { svg, width, height };
+}
+
+/** The drawing as a PNG file, twice as sharp as on screen. */
+async function drawingFile(marks: Mark[]): Promise<File> {
+  const { svg, width, height } = drawingSvg(marks);
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode();
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [width * 2, height * 2];
+  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/png"));
+  if (!blob) throw new Error("Couldn't turn the drawing into a picture.");
+  return new File([blob], "drawing.png", { type: "image/png" });
+}
+
+/** onSave: adds a picture of the drawing to the exercise's answer. */
+export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave: (picture: File) => Promise<void> }) {
   const [sheet, setSheet] = useState<Sheet>(() => sheets.get(exerciseId) ?? { steps: [[]], at: 0 });
   const [tool, setTool] = useState<Tool>("pen");
   const [color, setColor] = useState(COLORS[0].value);
   const [width, setWidth] = useState(WIDTHS[0].value);
   const [live, setLive] = useState<Stroke | null>(null); // the line being drawn
-  const [erasing, setErasing] = useState<Stroke[] | null>(null); // what's left while the eraser is down
+  const [erasing, setErasing] = useState<Mark[] | null>(null); // what's left while the eraser is down
+  const [note, setNote] = useState<string | null>(null); // why a fill did nothing
   const [pointer, setPointer] = useState<Point | null>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const save = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave(await drawingFile(marks));
+    } catch (e) {
+      setSaveError(`Couldn't save the drawing: ${(e as Error).message}`);
+      setSaving(false); // (on success the Photos tab opens and this pad is put away)
+    }
+  };
 
   useEffect(() => {
     sheets.set(exerciseId, sheet);
   }, [exerciseId, sheet]);
 
-  const strokes = sheet.steps[sheet.at];
-  const shown = erasing ?? strokes;
+  const marks = sheet.steps[sheet.at];
+  const shown = erasing ?? marks;
   const canUndo = sheet.at > 0;
   const canRedo = sheet.at < sheet.steps.length - 1;
 
-  const commit = (next: Stroke[]) => setSheet((s) => ({ steps: [...s.steps.slice(0, s.at + 1), next], at: s.at + 1 }));
+  const commit = (next: Mark[]) => setSheet((s) => ({ steps: [...s.steps.slice(0, s.at + 1), next], at: s.at + 1 }));
   const undo = () => setSheet((s) => (s.at > 0 ? { ...s, at: s.at - 1 } : s));
   const redo = () => setSheet((s) => (s.at < s.steps.length - 1 ? { ...s, at: s.at + 1 } : s));
 
@@ -169,8 +298,15 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = at(e);
-    if (tool === "eraser") setErasing(strokes.filter((s) => !touches(s, p)));
-    else if (tool === "pen") setLive({ points: [p], color, width });
+    setNote(null);
+    if (tool === "eraser") setErasing(marks.filter((m) => !touches(m, p)));
+    else if (tool === "fill") {
+      const box = e.currentTarget.getBoundingClientRect();
+      const [w, h] = [Math.ceil(box.width), Math.ceil(box.height)];
+      const filled = fillAt(marks, p, color, () => flood(inked(marks.filter(isStroke), w, h), w, h, [Math.floor(p[0]), Math.floor(p[1])]));
+      if (filled) commit(filled);
+      else setNote("Nothing closes that area off, so there's nothing to fill: the lines around it need to meet.");
+    } else if (tool === "pen") setLive({ points: [p], color, width });
     else setLive({ points: [p, p], color, width, shape: tool });
   };
   const onMove = (e: PointerEvent<SVGSVGElement>) => {
@@ -190,13 +326,13 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
   };
   const onUp = () => {
     const slip = live?.shape && Math.hypot(live.points[1][0] - live.points[0][0], live.points[1][1] - live.points[0][1]) < SMALLEST;
-    if (live && !slip) commit([...strokes, live]);
-    else if (erasing && erasing.length !== strokes.length) commit(erasing);
+    if (live && !slip) commit([...marks, live]);
+    else if (erasing && erasing.length !== marks.length) commit(erasing);
     setLive(null);
     setErasing(null);
   };
 
-  const lowest = Math.max(0, ...shown.flatMap((s) => s.points.map((p) => p[1])), ...(live?.points.map((p) => p[1]) ?? []));
+  const lowest = Math.max(0, ...shown.flatMap((m) => (isPatch(m) ? m.runs.map((r) => r[0]) : m.points.map((p) => p[1]))), ...(live?.points.map((p) => p[1]) ?? []));
   const hint = TOOLS.find((t) => t.id === tool)?.hint;
   const quiet = "rounded-md px-2 py-1.5 text-sm text-zinc-500 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-white";
   const chosen = "rounded-md bg-zinc-200 px-2 py-1.5 text-sm font-medium text-zinc-900 dark:bg-zinc-800 dark:text-white";
@@ -205,7 +341,7 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
     <div className="flex flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-1">
         {TOOLS.map((t) => (
-          <button key={t.id} onClick={() => setTool(t.id)} aria-pressed={tool === t.id} title={t.hint} className={tool === t.id ? chosen : quiet}>
+          <button key={t.id} onClick={() => (setTool(t.id), setNote(null))} aria-pressed={tool === t.id} title={t.hint} className={tool === t.id ? chosen : quiet}>
             {t.name}
           </button>
         ))}
@@ -249,10 +385,19 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
         <button onClick={redo} disabled={!canRedo} className={quiet}>
           Redo
         </button>
-        <button onClick={() => commit([])} disabled={!strokes.length} className={quiet}>
+        <button onClick={() => commit([])} disabled={!marks.length} className={quiet}>
           Clear
         </button>
+        <button
+          onClick={() => void save()}
+          disabled={!marks.length || saving}
+          title="Add a picture of this drawing to the exercise's photos"
+          className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm font-medium hover:bg-zinc-100 disabled:opacity-30 dark:border-zinc-700 dark:hover:bg-zinc-800"
+        >
+          {saving ? "Saving…" : "Save to answer"}
+        </button>
       </div>
+      {saveError && <p className="text-sm text-rose-600">{saveError}</p>}
 
       {/* The inner box scrolls; the paper is at least as tall as the box and grows as you draw down. */}
       <div className="relative flex-1 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800" style={{ minHeight: "24rem" }}>
@@ -281,15 +426,20 @@ export function ScratchPad({ exerciseId }: { exerciseId: number }) {
               </pattern>
             </defs>
             <rect width="100%" height="100%" fill="url(#scratch-dots)" />
-            {[...shown, ...(live ? [live] : [])].map((s, i) => (
-              <path key={i} d={s.shape ? shapePath(s) : strokePath(s.points)} stroke={s.color} strokeWidth={s.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+            {/* Shading is solid and goes under all the lines, so it never hides one. */}
+            {shown.filter(isPatch).map((m, i) => (
+              <path key={i} d={patchPath(m.runs)} fill={m.color} />
+            ))}
+            {[...shown.filter(isStroke), ...(live ? [live] : [])].map((s, i) => (
+              <path key={i} d={pathOf(s)} stroke={s.color} strokeWidth={s.width} strokeLinecap="round" strokeLinejoin="round" fill="none" />
             ))}
             {tool === "eraser" && pointer && <circle cx={pointer[0]} cy={pointer[1]} r={ERASER} fill="none" stroke="#9fb0c0" />}
           </svg>
         </div>
       </div>
       <p className="text-xs text-zinc-500">
-        Scratch paper: not saved, and not part of your answer.{hint ? ` ${hint}` : ""}
+        Scratch paper: not part of your answer until you press “Save to answer”, which adds it to Photos as a picture.{" "}
+        {note ? <span className="text-amber-300">{note}</span> : hint}
       </p>
     </div>
   );

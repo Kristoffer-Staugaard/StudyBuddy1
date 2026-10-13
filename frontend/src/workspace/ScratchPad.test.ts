@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { constrain, shapePath, strokePath, touches } from "./ScratchPad";
+import { constrain, drawingSvg, fillAt, flood, patchPath, shapePath, strokePath, touches } from "./ScratchPad";
 
 describe("strokePath", () => {
   it("draws a single click as a dot", () => {
@@ -59,5 +59,61 @@ describe("shapes", () => {
     expect(constrain("arrow", [0, 0], [50, 60])[0]).toBe(constrain("arrow", [0, 0], [50, 60])[1]);
     expect(constrain("box", [10, 10], [50, -20])).toEqual([50, -30]);
     expect(constrain("circle", [0, 0], [-30, 10])).toEqual([-30, 30]);
+  });
+});
+
+describe("drawingSvg", () => {
+  it("cuts the picture to what's drawn, with a margin", () => {
+    const { svg, width, height } = drawingSvg([
+      { points: [[100, 200], [300, 260]], color: "#60a5fa", width: 5, shape: "box" },
+      { points: [[150, 500]], color: "#e6edf3", width: 2 },
+    ]);
+    expect([width, height]).toEqual([248, 348]);
+    expect(svg).toContain('viewBox="76 176 248 348"');
+    expect(svg).toContain('<path d="M 100 200 L 300 200 L 300 260 L 100 260 L 100 200 Z" stroke="#60a5fa" stroke-width="5"');
+    expect(svg.match(/<path /g)).toHaveLength(2);
+  });
+});
+
+describe("fill", () => {
+  // "#" is ink. Two rooms side by side; the right-hand one has a gap in its wall.
+  const rows = [
+    ".........",
+    ".#######.",
+    ".#..#....",
+    ".#..#..#.",
+    ".#######.",
+    ".........",
+  ];
+  const walls = Uint8Array.from(rows.join(""), (c) => (c === "#" ? 1 : 0));
+  const region = (x: number, y: number) => flood(walls, 9, rows.length, [x, y]);
+  const patch = { runs: region(2, 2)!, color: "#f00" };
+  const line = { points: [[0, 0], [9, 0]] as [number, number][], color: "#fff", width: 2 };
+
+  it("fills the closed area around the click and stops at the lines", () => {
+    expect(region(2, 2)!.sort()).toEqual([[2, 2, 3], [3, 2, 3]]);
+  });
+  it("fills nothing where the lines don't meet, on open paper, or on a line", () => {
+    expect(region(5, 3)).toBeNull();
+    expect(region(0, 0)).toBeNull();
+    expect(region(1, 1)).toBeNull();
+  });
+  it("draws each row a pixel bigger all round", () => {
+    expect(patchPath([[2, 2, 3]])).toBe("M1 1h4v3h-4z");
+  });
+  it("shades a closed area, recolours it, and unshades it on a click with the same colour", () => {
+    const once = fillAt([line], [2.5, 2.5], "#f00", () => region(2, 2))!;
+    expect(once).toEqual([line, patch]);
+    expect(fillAt(once, [3.5, 3.5], "#0f0", () => patch.runs)).toEqual([line, { ...patch, color: "#0f0" }]);
+    expect(fillAt(once, [3.5, 3.5], "#f00", () => region(3, 3))).toEqual([line]);
+    expect(fillAt([line], [5, 3], "#f00", () => region(5, 3))).toBeNull();
+  });
+  it("erases shading when the eraser's middle is on it", () => {
+    expect(touches(patch, [2.5, 3.5])).toBe(true);
+    expect(touches(patch, [6, 3])).toBe(false);
+  });
+  it("saves the shading in the picture, under the lines", () => {
+    const { svg } = drawingSvg([line, patch]);
+    expect(svg).toContain('fill="#f00"/><path d="M 0 0 L 9 0"');
   });
 });
