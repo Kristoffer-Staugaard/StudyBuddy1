@@ -19,6 +19,9 @@ const LATEX_ESCAPES: [RegExp, string][] = [
   [/\\[,;:! ]/g, " "],
 ];
 
+const SPACING = String.raw`\\(?:q?quad(?![a-zA-Z])|[ ,;:!])`;
+const EDGE_SPACING = new RegExp(String.raw`^(?:\s*${SPACING})+|(?:${SPACING}\s*)+$`, "g");
+
 /** Brace depth before each character (escaped braces don't count). */
 function depths(line: string): number[] {
   const out: number[] = [];
@@ -41,8 +44,9 @@ export function rulePieces(line: string): Piece[] {
   const level = depths(line);
   const pieces: Piece[] = [];
   const pushMath = (math: string) => {
-    // Spacing commands (\quad, "\ ", \,) only space the pieces apart: a plain space does that.
-    const m = math.replace(/\\(?:q?quad\b|[ ,;:!])/g, " ").replace(/\\$/, "").trim();
+    // Spacing commands (\quad, "\ ", \,) at an edge only space the pieces apart: a plain space
+    // does that. Inside, they keep two formulas apart ("A = B \quad C = D"), so they stay.
+    const m = math.replace(EDGE_SPACING, "").replace(/\\$/, "").trim();
     if (/^[;:,.]+$/.test(m)) pieces.push({ text: `${m} ` }); // punctuation between two texts: "levels; ordinal"
     else if (m) pieces.push({ math: m });
   };
@@ -67,15 +71,32 @@ export function rulePieces(line: string): Piece[] {
   return pieces;
 }
 
-/** A rule like "\neg(p \land q) \equiv \neg p \lor \neg q"; lines split at \\ or a newline. A
- * formula too wide for its column scrolls inside it rather than running into the next one. */
-export function MathRule({ latex }: { latex: string }) {
-  const lines = latex
+/** A rule's lines: split at \\, a newline, or a \qquad between two formulas (one formula per
+ * line reads better than two side by side in a narrow column). */
+export function ruleLines(latex: string): string[] {
+  return latex
     .replace(/^\s*\$\$?|\$\$?\s*$/g, "")
     .replace(/\\begin\{[a-z*]+\}|\\end\{[a-z*]+\}/g, "")
     .split(/\\\\|\n/)
+    .flatMap((line) => {
+      const level = depths(line);
+      const parts: string[] = [];
+      let at = 0;
+      for (const gap of line.matchAll(/\\qquad(?![a-zA-Z])/g)) {
+        if (level[gap.index] > 0) continue; // inside a group: part of one formula
+        parts.push(line.slice(at, gap.index));
+        at = gap.index + gap[0].length;
+      }
+      return [...parts, line.slice(at)];
+    })
     .map((l) => l.replace(/(?<!\\)&/g, "").trim())
     .filter(Boolean);
+}
+
+/** A rule like "\neg(p \land q) \equiv \neg p \lor \neg q", one line per formula. A formula too
+ * wide for its column scrolls inside it rather than running into the next one. */
+export function MathRule({ latex }: { latex: string }) {
+  const lines = ruleLines(latex);
   return (
     <span className="flex max-w-full flex-col gap-1 overflow-x-auto overflow-y-hidden overscroll-x-contain py-1.5">
       {lines.map((line, i) => (

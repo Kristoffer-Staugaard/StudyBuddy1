@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, test } from "vitest";
 
-import { rulePieces } from "./Math";
+import { ruleLines, rulePieces } from "./Math";
 
 describe("rulePieces", () => {
   test("words in \\text{…} become text that can wrap", () => {
@@ -33,5 +33,21 @@ describe("rulePieces", () => {
   test("a LaTeX space next to text doesn't leave a stray backslash", () => {
     expect(rulePieces(String.raw`H_A;\ \text{otherwise keep } H_0`)).toEqual([{ math: "H_A;" }, { text: "otherwise keep " }, { math: "H_0" }]);
     expect(rulePieces(String.raw`x > Q_3 + 1.5 \times IQR \ \text{(outlier)}`)).toEqual([{ math: String.raw`x > Q_3 + 1.5 \times IQR` }, { text: "(outlier)" }]);
+  });
+
+  test("a gap between two formulas stays a gap", () => {
+    const rule = String.raw`A \cup B = B \cup A \quad A \cap B = B \cap A`;
+    expect(rulePieces(rule)).toEqual([{ math: rule }]);
+  });
+});
+
+describe("ruleLines", () => {
+  test("a \\qquad between formulas starts a new line", () => {
+    expect(ruleLines(String.raw`S \subseteq S \qquad \emptyset \subseteq S`)).toEqual([String.raw`S \subseteq S`, String.raw`\emptyset \subseteq S`]);
+  });
+
+  test("a \\qquad inside a group stays in its formula", () => {
+    const rule = String.raw`\underbrace{a \qquad b}_{n}`;
+    expect(ruleLines(rule)).toEqual([rule]);
   });
 });
