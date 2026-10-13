@@ -1,7 +1,8 @@
-// A calculator that floats over the corner of the workspace: type a line, press Enter. It stays
+// A calculator that floats over the corner of the workspace: type a line, press Enter. Buttons
+// write the functions that are awkward to type into the line, where the cursor is. It stays
 // open, with its history, while you switch tab or exercise. Nothing is saved; a reload clears it.
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { CalcError, evaluate, show, type Value } from "./calculate";
 
@@ -14,6 +15,18 @@ interface State {
   lines: Line[];
   draft: string;
 }
+
+// [label, what it writes, description]. A name ending in "(" is a function: it wraps what's
+// selected, or leaves the cursor between its brackets.
+const BUTTONS: [string, string, string][] = [
+  ["√", "sqrt(", "square root"], ["xʸ", "^", "power"], ["n!", "!", "factorial"], ["mod", " mod ", "remainder"],
+  ["C(n,k)", "C(", "choose k of n"], ["P(n,k)", "P(", "arrange k of n"],
+  ["gcd", "gcd(", "greatest common divisor"], ["lcm", "lcm(", "least common multiple"], ["log₂", "log2(", "log base 2"],
+  ["ln", "ln(", "natural log"], ["π", "pi", "pi"], ["ans", "ans", "the last result"],
+  ["(", "(", "open bracket"], [")", ")", "close bracket"],
+];
+const PAD_BUTTON =
+  "rounded-md border border-zinc-200 px-1 py-1 font-mono text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
 
 // Kept outside React: the answer area is rebuilt for every exercise, the calculator shouldn't be.
 let state: State = { open: false, lines: [], draft: "" };
@@ -49,6 +62,7 @@ export function Calculator() {
   const [recall, setRecall] = useState(0); // how many lines back ↑ has gone
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const caret = useRef<number | null>(null); // where the cursor goes once a button's text is in the line
 
   useEffect(() => {
     if (open) input.current?.focus();
@@ -56,6 +70,12 @@ export function Calculator() {
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [lines.length, open]);
+
+  useLayoutEffect(() => {
+    if (caret.current === null) return;
+    input.current?.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+  }, [draft]);
 
   if (!open) return null;
 
@@ -77,12 +97,24 @@ export function Calculator() {
       setError(e.message);
     }
   };
-  // Put an earlier result into the line, where the cursor is.
-  const insert = (text: string) => {
-    const el = input.current;
-    const [from, to] = [el?.selectionStart ?? draft.length, el?.selectionEnd ?? draft.length];
+  const selection = (): [number, number] => [input.current?.selectionStart ?? draft.length, input.current?.selectionEnd ?? draft.length];
+  const replace = (from: number, to: number, text: string, cursor = from + text.length) => {
+    caret.current = cursor;
     type(draft.slice(0, from) + text + draft.slice(to));
-    el?.focus();
+    input.current?.focus();
+  };
+  // Put an earlier result, or a button's text, into the line where the cursor is.
+  const insert = (text: string) => replace(...selection(), text);
+  const press = (text: string) => {
+    if (!text.endsWith("(") || text === "(") return insert(text);
+    const [from, to] = selection();
+    const inside = draft.slice(from, to);
+    replace(from, to, `${text}${inside})`, from + text.length + inside.length + (inside ? 1 : 0));
+  };
+  const erase = () => {
+    const [from, to] = selection();
+    if (from !== to) replace(from, to, "");
+    else if (from > 0) replace(from - 1, from, "");
   };
   const back = (steps: number) => {
     const n = Math.max(0, Math.min(lines.length, steps));
@@ -143,6 +175,26 @@ export function Calculator() {
       </div>
 
       <div className="border-t border-zinc-200 p-2 dark:border-zinc-800">
+        {/* onMouseDown: a click on a button leaves the cursor and the selection in the line. */}
+        <div className="mb-2 grid grid-cols-6 gap-1" onMouseDown={(e) => e.preventDefault()}>
+          {BUTTONS.map(([label, text, title]) => (
+            <button key={label} type="button" title={title} aria-label={title} onClick={() => press(text)} className={PAD_BUTTON}>
+              {label}
+            </button>
+          ))}
+          <button type="button" title="Delete" aria-label="Delete" onClick={erase} className={PAD_BUTTON}>
+            ⌫
+          </button>
+          <button
+            type="button"
+            title="Work it out (Enter)"
+            aria-label="Work it out"
+            onClick={run}
+            className="col-span-3 rounded-md bg-zinc-900 px-1 py-1 font-mono text-xs font-medium text-white dark:bg-white dark:text-zinc-900"
+          >
+            =
+          </button>
+        </div>
         <input
           ref={input}
           aria-label="Calculation"
