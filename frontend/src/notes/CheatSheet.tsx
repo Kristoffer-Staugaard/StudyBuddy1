@@ -44,7 +44,7 @@ export function printable(r: NoteBlock, approvedOnly: boolean): boolean {
 }
 
 /** Sections in the order they first appear, with "Does not hold" last. */
-function bySection(rows: NoteBlock[]): [string, NoteBlock[]][] {
+export function bySection(rows: NoteBlock[]): [string, NoteBlock[]][] {
   const groups = new Map<string, NoteBlock[]>();
   for (const r of rows) groups.set(r.section, [...(groups.get(r.section) ?? []), r]);
   const last = (name: string) => (/^does not hold$/i.test(name.trim()) ? 1 : 0);
