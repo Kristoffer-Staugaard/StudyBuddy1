@@ -73,6 +73,21 @@ const HOW_TO_TYPE =
   "Type as you'd write it: ^ raises (x^2), _ lowers (a_n), / makes a fraction, and the arrow keys move between boxes. " +
   "Enter starts a new line, for working it out step by step; the lines are lined up at their = signs. Or use the buttons.";
 
+/** Put an equation on the clipboard: pasted into notes it's an equation again (the HTML the notes
+ * editor reads equations from), pasted anywhere else it's its LaTeX between $ signs. */
+async function copyEquation(latex: string, kind: EquationKind) {
+  const plain = kind === "inline" ? `$${latex}$` : `$$\n${latex}\n$$`;
+  const attr = latex.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const html = kind === "inline" ? `<span data-type="inline-math" data-latex="${attr}"></span>` : `<div data-type="block-math" data-latex="${attr}"></div>`;
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ "text/plain": new Blob([plain], { type: "text/plain" }), "text/html": new Blob([html], { type: "text/html" }) }),
+    ]);
+  } catch {
+    await navigator.clipboard.writeText(plain); // no rich clipboard here: the LaTeX at least
+  }
+}
+
 /** A small ? that shows how to use a panel, on hover or when clicked (click again to hide it). */
 export function Hint({ text }: { text: string }) {
   const [hovered, setHovered] = useState(false);
@@ -257,6 +272,17 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
   const changed = latex !== toLatex(fromLatex(initial.latex)) || where !== initial.kind;
   const cancel = async () => (!changed || (await confirm("Discard the changes to this equation?", { action: "Discard" }))) && onCancel();
   const empty = lines.every((l) => isEmpty(l.latex));
+  const [copied, setCopied] = useState<"yes" | "failed" | null>(null);
+  const copy = () =>
+    copyEquation(latex, where).then(
+      () => setCopied("yes"),
+      () => setCopied("failed"),
+    );
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(null), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
 
   return (
     <section
@@ -290,6 +316,15 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
         </div>
         <Hint text={HOW_TO_TYPE} />
         <div className="ml-auto flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void copy()}
+            disabled={empty}
+            title="Copy the equation: paste it into notes as an equation, or anywhere else as LaTeX"
+            className="rounded-md px-2.5 py-1 text-sm hover:bg-zinc-100 disabled:opacity-40 dark:hover:bg-zinc-800"
+          >
+            {copied === "yes" ? "Copied ✓" : copied === "failed" ? "Couldn’t copy" : "Copy"}
+          </button>
           {!isNew && onDelete && (
             <button type="button" onClick={onDelete} className="rounded-md px-2.5 py-1 text-sm text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950">
               Delete
