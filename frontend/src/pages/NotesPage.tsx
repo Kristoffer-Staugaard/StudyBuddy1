@@ -21,7 +21,7 @@ export function NotesPage() {
   const courses = sem.data?.courses ?? [];
   const course = courses.find((c) => c.code === params.get("course")) ?? courses[0];
   const notes = useQuery({ queryKey: ["course-notes", course?.id], queryFn: () => api.courseNotes(course!.id), enabled: !!course });
-  useClaudeContext(course ? { label: `the ${course.code} notes`, suggestions: [`Which ${course.code} topics should I review first?`, "Quiz me on this week's topics"] } : null);
+  useClaudeContext(course ? { key: `notes:${course.code}`, label: `the ${course.code} notes`, suggestions: [`Which ${course.code} topics should I review first?`, "Quiz me on this week's topics"] } : null);
   const [search, setSearch] = useState("");
 
   if (sem.isPending || (course && notes.isPending)) return <Loading />;

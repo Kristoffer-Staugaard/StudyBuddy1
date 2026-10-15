@@ -410,14 +410,17 @@ function askItems(s: Sheet, current: Exercise | undefined, course: Course | null
 /** What the Claude panel is told about this screen. */
 function workspaceScreen(s: Sheet, current: Exercise | undefined, course: Course | null): ScreenContext {
   const code = course ? `${course.code} ` : "";
+  const key = current ? `exercise:${current.id}` : `sheet:${s.id}`;
   const rule = s.ai_policy === "no_ai" ? "graded, NO AI" : s.ai_policy === "hints_only" ? "graded, HINTS ONLY" : "";
   if (s.kind === "practice")
     return {
+      key,
       label: `${code}practice set “${s.title}”${current ? `, problem ${current.label}` : ""}`,
       detail: `practice set id ${s.id}${current ? `, exercise id ${current.id}` : ""}`,
       suggestions: current ? [`Give me a hint for problem ${current.label}`, "Check my answer", "Explain the idea behind this problem"] : undefined,
     };
   return {
+    key,
     label: `${code}${s.title}${current ? `, ${s.kind === "test" ? "question" : "exercise"} ${current.label}` : ""}`,
     detail: [`sheet id ${s.id}`, current && `exercise id ${current.id}`, rule].filter(Boolean).join(", "),
     suggestions:

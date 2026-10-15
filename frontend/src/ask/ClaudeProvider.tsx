@@ -1,10 +1,12 @@
 // The Claude panel's state, kept above the pages so a chat survives moving around the app. Pages
 // say what's on screen (useClaudeContext), and that goes along with every message, so "give me a
-// hint" means this exercise. Claude itself runs in the backend (Claude Code on your Claude plan).
+// hint" means this exercise. Claude itself runs in the backend (Claude Code on your Claude plan),
+// which also saves every chat, so the panel can reopen it later.
 
+import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { apiUrl } from "../api";
+import { api, apiUrl } from "../api";
 
 export interface ChatMessage {
   id: number;
@@ -18,6 +20,7 @@ export interface ChatMessage {
 }
 
 export interface ScreenContext {
+  key?: string; // where a chat started here belongs, e.g. "exercise:20": it's offered again here
   label: string; // for Claude and the panel's header, e.g. "DS820 Exercise sheet 3, exercise 1.5.9ab"
   detail?: string; // only for Claude: ids that save it a lookup
   suggestions?: string[]; // starters for an empty chat
@@ -32,11 +35,13 @@ interface Claude {
   open: boolean;
   setOpen: (open: boolean) => void;
   messages: ChatMessage[];
+  chatId: number | null; // the saved chat on show (null: a new one, not sent yet)
   busy: boolean;
   screen: ScreenContext | null;
   send: (text: string, options?: SendOptions) => void;
   stop: () => void;
   newChat: () => void;
+  openChat: (id: number) => Promise<void>;
   setScreen: (screen: ScreenContext | null) => void;
 }
 
@@ -59,11 +64,11 @@ export function useClaudeContext(screen: ScreenContext | null) {
 }
 
 type StreamEvent =
-  | { type: "session"; id: string }
+  | { type: "chat"; id: number }
   | { type: "text"; text: string }
   | { type: "tool"; name: string }
   | { type: "warning"; message: string }
-  | { type: "done"; session_id: string }
+  | { type: "done" }
   | { type: "error"; message: string };
 
 /** POST a message and read the server-sent events as they arrive. */
@@ -94,24 +99,39 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [busy, setBusy] = useState(false);
   const [screen, setScreen] = useState<ScreenContext | null>(null);
-  const session = useRef<string | null>(null);
+  const [chatId, setChatId] = useState<number | null>(null);
+  const chat = useRef<number | null>(null); // the same, for send() without re-creating it
+  const queryClient = useQueryClient();
   const abort = useRef<AbortController | null>(null);
   const screenRef = useRef(screen);
   screenRef.current = screen;
 
   const stop = useCallback(() => abort.current?.abort(), []);
+  const showChat = useCallback((id: number | null, ms: ChatMessage[]) => {
+    chat.current = id;
+    setChatId(id);
+    setMessages(ms);
+  }, []);
   const newChat = useCallback(() => {
     abort.current?.abort();
-    session.current = null;
-    setMessages([]);
-  }, []);
+    showChat(null, []);
+  }, [showChat]);
+  const openChat = useCallback(
+    async (id: number) => {
+      if (abort.current) return;
+      const c = await api.claudeChat(id);
+      showChat(
+        c.id,
+        c.items.map((m) => ({ id: nextId++, role: m.role, text: m.text, label: m.label ?? undefined, tools: m.tools, error: m.error ?? undefined, done: true })),
+      );
+      setOpen(true);
+    },
+    [showChat],
+  );
 
   const send = useCallback((text: string, options: SendOptions = {}) => {
     if (abort.current || !text.trim()) return; // one answer at a time
-    if (options.newChat) {
-      session.current = null;
-      setMessages([]);
-    }
+    if (options.newChat) showChat(null, []);
     setOpen(true);
     const answerId = nextId + 1;
     setMessages((ms) => [
@@ -127,9 +147,18 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
     abort.current = controller;
     setBusy(true);
     streamChat(
-      { message: text, session_id: session.current, context: s ? [s.label, s.detail].filter(Boolean).join(" · ") : "" },
+      {
+        message: text,
+        chat_id: chat.current,
+        context: s ? [s.label, s.detail].filter(Boolean).join(" · ") : "",
+        key: s?.key ?? "",
+        label: options.label,
+      },
       (e) => {
-        if (e.type === "session") session.current = e.id;
+        if (e.type === "chat") {
+          chat.current = e.id;
+          setChatId(e.id);
+        }
         else if (e.type === "text") update((m) => ({ text: m.text + e.text }));
         else if (e.type === "tool") update((m) => ({ tools: [...m.tools, e.name] }));
         else if (e.type === "warning") update(() => ({ warning: e.message }));
@@ -145,12 +174,13 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         abort.current = null;
         setBusy(false);
+        void queryClient.invalidateQueries({ queryKey: ["claude-chats"] });
       });
-  }, []);
+  }, [showChat, queryClient]);
 
   const value = useMemo(
-    () => ({ open, setOpen, messages, busy, screen, send, stop, newChat, setScreen }),
-    [open, messages, busy, screen, send, stop, newChat],
+    () => ({ open, setOpen, messages, chatId, busy, screen, send, stop, newChat, openChat, setScreen }),
+    [open, messages, chatId, busy, screen, send, stop, newChat, openChat],
   );
   return <ClaudeContext.Provider value={value}>{children}</ClaudeContext.Provider>;
 }

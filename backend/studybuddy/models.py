@@ -485,3 +485,38 @@ event.listen(
         "text, material_id UNINDEXED, page_no UNINDEXED, tokenize = 'unicode61 remove_diacritics 2')"
     ),
 )
+
+
+class ClaudeChat(Base):
+    """A chat in the app's Claude panel. Started somewhere ("exercise:20", "topic:16", "" for no
+    particular screen), so the panel can offer it again there. Claude Code keeps the conversation
+    itself under session_id (continued with --resume); the messages here are what the panel shows."""
+
+    __tablename__ = "claude_chat"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), default="", index=True)
+    title: Mapped[str] = mapped_column(String(200))
+    context_label: Mapped[str] = mapped_column(String(300), default="")  # what was on screen
+    session_id: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    messages: Mapped[list["ClaudeMessage"]] = relationship(
+        back_populates="chat", cascade="all, delete-orphan", order_by="ClaudeMessage.id"
+    )
+
+
+class ClaudeMessage(Base):
+    __tablename__ = "claude_message"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chat_id: Mapped[int] = mapped_column(ForeignKey("claude_chat.id", ondelete="CASCADE"), index=True)
+    role: Mapped[Literal["user", "assistant"]] = mapped_column(String(16))
+    text: Mapped[str] = mapped_column(Text, default="")
+    label: Mapped[str | None] = mapped_column(String(200))  # a prompt's short name, shown instead of its text
+    tools: Mapped[list] = mapped_column(JSON, default=list)  # StudyBuddy tools used for this answer
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+    chat: Mapped[ClaudeChat] = relationship(back_populates="messages")

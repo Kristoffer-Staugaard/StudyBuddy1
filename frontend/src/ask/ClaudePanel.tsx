@@ -2,13 +2,14 @@
 // your notes (Markdown, maths), and StudyBuddy links in them open here in the app. Loaded only
 // when first opened: it brings the notes renderer along.
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EditorContent, useEditor } from "@tiptap/react";
 import "katex/dist/katex.min.css";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useNavigate } from "react-router";
 
-import { api } from "../api";
+import { api, type ClaudeChatSummary } from "../api";
+import { useConfirm } from "../components/Confirm";
 import { notesExtensions } from "../workspace/notesMarkdown";
 import { useClaude, type ChatMessage } from "./ClaudeProvider";
 
@@ -48,7 +49,13 @@ const doing = (tool: string) => DOING[tool] ?? `Using ${tool}`;
 const STARTERS = ["What should I work on now?", "What am I behind on?", "What's due this week?"];
 
 export default function ClaudePanel() {
-  const { setOpen, messages, busy, screen, send, stop, newChat } = useClaude();
+  const { setOpen, messages, chatId, busy, screen, send, stop, newChat, openChat } = useClaude();
+  const [history, setHistory] = useState(false);
+  const here = useQuery({
+    queryKey: ["claude-chats", screen?.key ?? ""],
+    queryFn: () => api.claudeChats(screen!.key),
+    enabled: !!screen?.key && messages.length === 0,
+  });
   const status = useQuery({ queryKey: ["claude-status"], queryFn: api.claudeStatus, staleTime: 60_000 });
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
@@ -64,10 +71,14 @@ export default function ClaudePanel() {
     input.current?.focus();
   }, []);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !busy && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || busy) return;
+      if (history) setHistory(false);
+      else setOpen(false);
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, setOpen]);
+  }, [busy, history, setOpen]);
 
   const submit = (text = draft) => {
     if (!text.trim() || busy) return;
@@ -96,8 +107,22 @@ export default function ClaudePanel() {
             {screen ? `Looking at ${screen.label}` : "Your tutor, with all your course material"}
           </p>
         </div>
-        {messages.length > 0 && (
-          <button onClick={newChat} className="rounded-md px-2 py-1 text-[13px] text-zinc-400 hover:bg-zinc-800 hover:text-white">
+        <button
+          onClick={() => setHistory(!history)}
+          aria-pressed={history}
+          disabled={busy}
+          className={`rounded-md px-2 py-1 text-[13px] hover:bg-zinc-800 hover:text-white disabled:opacity-30 ${history ? "bg-zinc-800 text-white" : "text-zinc-400"}`}
+        >
+          History
+        </button>
+        {(messages.length > 0 || history) && (
+          <button
+            onClick={() => {
+              newChat();
+              setHistory(false);
+            }}
+            className="rounded-md px-2 py-1 text-[13px] text-zinc-400 hover:bg-zinc-800 hover:text-white"
+          >
             New chat
           </button>
         )}
@@ -113,6 +138,14 @@ export default function ClaudePanel() {
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4" onClick={followLink}>
         {status.data && !status.data.installed ? (
           <NotInstalled />
+        ) : history ? (
+          <History
+            screenKey={screen?.key}
+            current={chatId}
+            onOpen={(id) => {
+              void openChat(id).then(() => setHistory(false));
+            }}
+          />
         ) : messages.length === 0 ? (
           <div className="flex flex-col gap-2 pt-2">
             <p className="text-sm text-zinc-400">
@@ -130,6 +163,19 @@ export default function ClaudePanel() {
                 </button>
               ))}
             </div>
+            {here.data && here.data.length > 0 && (
+              <div className="mt-5 flex flex-col gap-1.5">
+                <h3 className="text-xs font-semibold tracking-[0.06em] text-zinc-500 uppercase">Earlier chats here</h3>
+                {here.data.slice(0, 3).map((c) => (
+                  <ChatRow key={c.id} chat={c} onOpen={() => void openChat(c.id)} />
+                ))}
+                {here.data.length > 3 && (
+                  <button onClick={() => setHistory(true)} className="self-start text-[13px] text-sky-400 hover:underline">
+                    All {here.data.length}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-4">
@@ -140,6 +186,7 @@ export default function ClaudePanel() {
       </div>
 
       <form
+        hidden={history}
         className="shrink-0 border-t border-zinc-800 p-3"
         onSubmit={(e) => {
           e.preventDefault();
@@ -174,6 +221,76 @@ export default function ClaudePanel() {
         </div>
         <p className="mt-1.5 px-1 text-[11px] text-zinc-600">Uses your Claude plan's usage, like Claude Desktop. Shift+Enter for a new line.</p>
       </form>
+    </div>
+  );
+}
+
+/** Saved chats: those started on this screen first, then the rest, latest first. */
+function History({ screenKey, current, onOpen }: { screenKey?: string; current: number | null; onOpen: (id: number) => void }) {
+  const chats = useQuery({ queryKey: ["claude-chats", "all"], queryFn: () => api.claudeChats() });
+  const confirm = useConfirm();
+  const queryClient = useQueryClient();
+  const { newChat } = useClaude();
+  if (chats.isPending) return <p className="text-sm text-zinc-500">Loading…</p>;
+  if (chats.error) return <p className="text-sm text-rose-400">{chats.error.message}</p>;
+  if (chats.data.length === 0) return <p className="text-sm text-zinc-400">No chats yet. They're saved here as you go.</p>;
+
+  const remove = async (c: ClaudeChatSummary) => {
+    if (!(await confirm(`Delete the chat “${c.title}”?`, { action: "Delete", danger: true }))) return;
+    await api.deleteClaudeChat(c.id);
+    if (c.id === current) newChat();
+    void queryClient.invalidateQueries({ queryKey: ["claude-chats"] });
+  };
+  const hereChats = screenKey ? chats.data.filter((c) => c.key === screenKey) : [];
+  const rest = chats.data.filter((c) => !hereChats.includes(c));
+  return (
+    <div className="flex flex-col gap-4">
+      {[
+        { title: "Started here", list: hereChats },
+        { title: hereChats.length ? "Other chats" : "Recent chats", list: rest },
+      ].map(
+        (g) =>
+          g.list.length > 0 && (
+            <section key={g.title} className="flex flex-col gap-1.5">
+              <h3 className="text-xs font-semibold tracking-[0.06em] text-zinc-500 uppercase">{g.title}</h3>
+              {g.list.map((c) => (
+                <ChatRow key={c.id} chat={c} current={c.id === current} onOpen={() => onOpen(c.id)} onDelete={() => void remove(c)} />
+              ))}
+            </section>
+          ),
+      )}
+      {chats.data.length === 30 && <p className="text-xs text-zinc-600">The latest 30.</p>}
+    </div>
+  );
+}
+
+const when = (iso: string) => {
+  const d = new Date(iso);
+  const today = new Date().toDateString() === d.toDateString();
+  return today
+    ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+};
+
+function ChatRow({ chat: c, current, onOpen, onDelete }: { chat: ClaudeChatSummary; current?: boolean; onOpen: () => void; onDelete?: () => void }) {
+  return (
+    <div className={`group flex items-start rounded-lg border ${current ? "border-sky-800 bg-sky-950/30" : "border-zinc-800 hover:border-zinc-600"}`}>
+      <button onClick={onOpen} className="min-w-0 flex-1 px-3 py-2 text-left">
+        <span className="block truncate text-sm">{c.title}</span>
+        <span className="block truncate text-xs text-zinc-500">
+          {when(c.updated_at)} · {c.messages} message{c.messages === 1 ? "" : "s"}
+          {c.context_label && ` · ${c.context_label.split(" · ")[0]}`}
+        </span>
+      </button>
+      {onDelete && (
+        <button
+          onClick={onDelete}
+          aria-label={`Delete the chat “${c.title}”`}
+          className="m-1 rounded px-2 py-1 text-zinc-600 opacity-0 group-hover:opacity-100 hover:bg-zinc-800 hover:text-rose-400 focus:opacity-100"
+        >
+          ×
+        </button>
+      )}
     </div>
   );
 }

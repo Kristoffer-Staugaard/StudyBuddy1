@@ -33,6 +33,7 @@ export function TopicPage() {
   useClaudeContext(
     topic.data && topicCourse
       ? {
+          key: `topic:${topic.data.id}`,
           label: `${topicCourse.code} notes topic “${topic.data.title}”`,
           detail: `topic id ${topic.data.id}`,
           suggestions: ["Quiz me on this topic", "Explain the hardest idea here with an example", "Which sheet exercises practise this?"],

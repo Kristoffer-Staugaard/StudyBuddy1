@@ -601,6 +601,20 @@ export interface AskGuide {
   tools: { name: string; summary: string; effect: "reads" | "adds" | "changes" }[];
 }
 
+/** A saved chat from the Claude panel. */
+export interface ClaudeChatSummary {
+  id: number;
+  key: string; // where it was started, e.g. "exercise:20"
+  title: string;
+  context_label: string;
+  updated_at: string;
+  messages: number;
+}
+
+export interface ClaudeChatDetail extends ClaudeChatSummary {
+  items: { role: "user" | "assistant"; text: string; label: string | null; tools: string[]; error: string | null }[];
+}
+
 export const api = {
   semesters: () => request<SemesterSummary[]>("/semesters"),
   currentSemester: () => request<SemesterDetail>("/semesters/current"),
@@ -637,6 +651,9 @@ export const api = {
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
   askGuide: () => request<AskGuide>("/assistant"),
   claudeStatus: () => request<{ installed: boolean; version: string | null }>("/claude/status"),
+  claudeChats: (key?: string) => request<ClaudeChatSummary[]>(`/claude/chats${key !== undefined ? `?key=${encodeURIComponent(key)}` : ""}`),
+  claudeChat: (id: number) => request<ClaudeChatDetail>(`/claude/chats/${id}`),
+  deleteClaudeChat: (id: number) => request<void>(`/claude/chats/${id}`, { method: "DELETE" }),
   /** A prompt's message, filled in, to paste into a Claude chat. */
   renderPrompt: (name: string, args: Record<string, string>) =>
     request<{ text: string }>(`/assistant/prompts/${name}`, json("POST", { arguments: args })),
