@@ -12,6 +12,7 @@ import { api, type ClaudeChatSummary } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { notesExtensions } from "../workspace/notesMarkdown";
 import { useClaude, type ChatMessage } from "./ClaudeProvider";
+import { PromptMenu } from "./PromptMenu";
 
 // What Claude is doing, from the StudyBuddy tool it's using.
 const DOING: Record<string, string> = {
@@ -193,7 +194,8 @@ export default function ClaudePanel() {
           submit();
         }}
       >
-        <div className="flex items-end gap-2 rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 focus-within:border-zinc-500">
+        <div className="flex items-end gap-1 rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 focus-within:border-zinc-500">
+          <PromptMenu />
           <textarea
             ref={input}
             value={draft}

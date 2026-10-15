@@ -6,18 +6,15 @@ from studybuddy.main import app
 client = TestClient(app)
 
 
-def test_guide_lists_every_prompt_and_tool_from_the_mcp_server():
-    g = client.get("/api/assistant").json()
-    names = {p["name"] for p in g["prompts"]}
-    assert set(PROMPTS) <= names  # every curated prompt still exists
-    help_ = next(p for p in g["prompts"] if p["name"] == "help_with_exercise")
+def test_prompts_come_from_the_mcp_server():
+    prompts = client.get("/api/assistant/prompts").json()
+    assert set(PROMPTS) <= {p["name"] for p in prompts}  # every curated prompt still exists
+    help_ = next(p for p in prompts if p["name"] == "help_with_exercise")
     assert help_["group"] == "unstuck" and help_["title"] == "Help with an exercise"
-    assert [a["name"] for a in help_["arguments"]] == ["course", "exercise"]
-    tools = {t["name"]: t for t in g["tools"]}
-    assert tools["overview"]["effect"] == "reads"
-    assert tools["create_practice_set"]["effect"] == "adds"
-    assert tools["update_exercise"]["effect"] == "changes"
-    assert "What am I behind on, and what's due this week?" in g["examples"]
+    assert help_["description"] == "Get hints for an exercise."
+    assert [(a["name"], a["example"]) for a in help_["arguments"]] == [("course", "DS820"), ("exercise", "sheet 3, 1.5.9ab")]
+    check = next(p for p in prompts if p["name"] == "check_notes")
+    assert check["new_chat"] and check["changes"] == "Marks notes checked or failed"
 
 
 def test_render_fills_in_the_prompt():

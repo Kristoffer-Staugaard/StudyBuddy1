@@ -1,15 +1,14 @@
-"""The "Ask Claude" page: what you can do with StudyBuddy in Claude Desktop.
+"""The StudyBuddy prompts for the Claude panel's Prompts menu, and filling one in to send.
 
-Read straight from the MCP server (mcp_server.py), so a new prompt or tool shows up here by itself.
-What this module adds is the human side: which goal each prompt serves, what it changes in the app,
-and examples of things to just ask. A prompt not listed below lands in "More".
+Read straight from the MCP server (mcp_server.py), so a new prompt shows up by itself. What this
+module adds is the human side: which goal each prompt serves and what it changes in the app. A
+prompt not listed below lands in "More".
 """
 
 import re
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from mcp_types import ToolAnnotations
 from pydantic import BaseModel
 
 from studybuddy.mcp_server import server
@@ -30,20 +29,6 @@ PROMPTS: dict[str, tuple[Group, str]] = {
     "check_notes": ("notes", "Marks notes checked or failed"),
 }
 
-# Things to just type in a chat, no prompt needed. Each names the tools it relies on: an example
-# whose tool is gone disappears.
-EXAMPLES: list[tuple[str, list[str]]] = [
-    ("What am I behind on, and what's due this week?", ["overview"]),
-    ("Which DS820 sheets are still open?", ["list_sheets"]),
-    ("Where do the slides explain conditional probability?", ["search_material"]),
-    ("Show me exercise 2.1.11 in the book.", ["find_in_book"]),
-    ("Mark DS820 2.1.11 as done with hints.", ["update_exercise"]),
-    ("Add exercises 3.1–3.5 to DS803 sheet 4.", ["add_exercises"]),
-    ("Find a video on nested quantifiers.", ["find_videos"]),
-    ("Run this Python and tell me why it fails: …", ["run_python"]),
-    ("Which of my notes are still waiting for a check?", ["notes_overview"]),
-]
-
 
 class PromptArg(BaseModel):
     name: str
@@ -61,36 +46,12 @@ class PromptOut(BaseModel):
     arguments: list[PromptArg]
 
 
-class ToolOut(BaseModel):
-    name: str
-    summary: str  # the first sentence of its description
-    effect: Literal["reads", "adds", "changes"]
-
-
-class AssistantGuide(BaseModel):
-    prompts: list[PromptOut]
-    examples: list[str]
-    tools: list[ToolOut]
-
-
 class RenderIn(BaseModel):
     arguments: dict[str, str] = {}
 
 
 class RenderOut(BaseModel):
     text: str
-
-
-def _effect(a: ToolAnnotations | None) -> Literal["reads", "adds", "changes"]:
-    if a is None or a.read_only_hint:
-        return "reads"
-    return "changes" if a.idempotent_hint else "adds"
-
-
-def _first_sentence(text: str) -> str:
-    text = " ".join(text.split())
-    end = re.search(r"(?<!e\.g)\.\s", text)
-    return text if end is None else text[: end.start() + 1]
 
 
 def _example(description: str, arg: str) -> str:
@@ -105,9 +66,9 @@ def _describe(description: str) -> str:
     return re.sub(r"\s*\(use a new chat\)", "", first).strip()
 
 
-@router.get("/assistant", response_model=AssistantGuide)
-async def guide():
-    prompts = [
+@router.get("/assistant/prompts", response_model=list[PromptOut])
+async def prompts():
+    return [
         PromptOut(
             name=p.name,
             title=p.title or p.name,
@@ -122,18 +83,11 @@ async def guide():
         )
         for p in await server.list_prompts()
     ]
-    tools = await server.list_tools()
-    names = {t.name for t in tools}
-    return AssistantGuide(
-        prompts=prompts,
-        examples=[text for text, needs in EXAMPLES if all(n in names for n in needs)],
-        tools=[ToolOut(name=t.name, summary=_first_sentence(t.description or ""), effect=_effect(t.annotations)) for t in tools],
-    )
 
 
 @router.post("/assistant/prompts/{name}", response_model=RenderOut)
 async def render_prompt(name: str, body: RenderIn):
-    """The message a prompt sends, filled in, to paste into any Claude chat."""
+    """The message a prompt sends, filled in (the same text Claude Desktop's + menu sends)."""
     known = {p.name: p for p in await server.list_prompts()}
     if name not in known:
         raise HTTPException(404, f"No prompt called {name}")

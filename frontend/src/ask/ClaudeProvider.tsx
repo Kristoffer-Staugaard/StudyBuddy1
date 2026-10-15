@@ -24,6 +24,7 @@ export interface ScreenContext {
   label: string; // for Claude and the panel's header, e.g. "DS820 Exercise sheet 3, exercise 1.5.9ab"
   detail?: string; // only for Claude: ids that save it a lookup
   suggestions?: string[]; // starters for an empty chat
+  args?: Record<string, string>; // what fills in a prompt's fields here: course, exercise, sheet, topic, practice_set
 }
 
 interface SendOptions {

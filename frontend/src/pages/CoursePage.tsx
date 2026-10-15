@@ -50,7 +50,7 @@ export function CoursePage() {
   const [adding, setAdding] = useState<SheetKind | null>(null);
   const [showDone, setShowDone] = useState(false);
   useClaudeContext(
-    course ? { key: `course:${course.code}`, label: `the ${course.code} ${course.name} course page`, suggestions: [`What should I do next in ${course.code}?`, `Where am I behind in ${course.code}?`] } : null,
+    course ? { key: `course:${course.code}`, args: { course: course.code }, label: `the ${course.code} ${course.name} course page`, suggestions: [`What should I do next in ${course.code}?`, `Where am I behind in ${course.code}?`] } : null,
   );
 
   if (semQuery.isPending || progress.isPending || (course && sheets.isPending)) return <Loading />;

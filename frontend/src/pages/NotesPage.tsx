@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { api, type Course, type CourseNotes, type SemesterDetail } from "../api";
-import { AskPromptButton } from "../ask/AskClaudeMenu";
+import { AskPromptButton } from "../ask/useAsk";
 import { useClaudeContext } from "../ask/ClaudeProvider";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
@@ -21,7 +21,7 @@ export function NotesPage() {
   const courses = sem.data?.courses ?? [];
   const course = courses.find((c) => c.code === params.get("course")) ?? courses[0];
   const notes = useQuery({ queryKey: ["course-notes", course?.id], queryFn: () => api.courseNotes(course!.id), enabled: !!course });
-  useClaudeContext(course ? { key: `notes:${course.code}`, label: `the ${course.code} notes`, suggestions: [`Which ${course.code} topics should I review first?`, "Quiz me on this week's topics"] } : null);
+  useClaudeContext(course ? { key: `notes:${course.code}`, args: { course: course.code }, label: `the ${course.code} notes`, suggestions: [`Which ${course.code} topics should I review first?`, "Quiz me on this week's topics"] } : null);
   const [search, setSearch] = useState("");
 
   if (sem.isPending || (course && notes.isPending)) return <Loading />;

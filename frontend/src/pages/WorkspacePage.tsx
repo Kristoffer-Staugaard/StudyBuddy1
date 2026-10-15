@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 
 import { api, materialFileUrl, type Confidence, type Course, type Exercise, type ExerciseUpdate, type Material, type Sheet, type Status } from "../api";
-import { AskClaudeMenu, type AskItem } from "../ask/AskClaudeMenu";
 import { ScrollRow } from "../components/ScrollRow";
 import { ExerciseNotes } from "../notes/ExerciseNotes";
 import { useClaudeContext, type ScreenContext } from "../ask/ClaudeProvider";
@@ -88,9 +87,6 @@ export function WorkspacePage() {
                 {done} of {total} done
               </span>
             )}
-            <span className="ml-auto">
-              <AskClaudeMenu items={askItems(s, current, course, noun)} />
-            </span>
           </div>
         )}
       </header>
@@ -387,43 +383,35 @@ function StatusBar(props: { exercise: Exercise; slug: string; courseId: number |
   );
 }
 
-/** Ask Claude about what's on screen. Nothing for graded work with no AI help. */
-function askItems(s: Sheet, current: Exercise | undefined, course: Course | null, noun: string): AskItem[] {
-  if (s.ai_policy === "no_ai") return [];
-  const practice = s.kind === "practice";
-  const courseArg = course?.code ?? "no course";
-  const items: AskItem[] = [];
-  if (current) {
-    const exercise = practice ? `problem ${current.label} of practice set ${s.id} “${s.title}”` : `exercise ${current.label} on ${s.title}`;
-    const name = `${practice ? noun.toLowerCase() : "exercise"} ${current.label}`;
-    items.push(
-      { label: `Help with ${name}`, prompt: "help_with_exercise", args: { course: courseArg, exercise } },
-      { label: `Check my work on ${name}`, prompt: "check_my_work", args: { course: courseArg, exercise } },
-    );
-  }
-  if (s.kind === "exercise" && course) items.push({ label: "Practice for this sheet", prompt: "practice_sheet", args: { course: course.code, sheet: s.title.replace(/^(exercise )?sheet /i, "") } });
-  if (practice && s.made_by === "tutor")
-    items.push({ label: "Check this set's problems", prompt: "check_practice", args: { practice_set: String(s.id) }, newChat: true });
-  return items;
-}
-
 /** What the Claude panel is told about this screen. */
 function workspaceScreen(s: Sheet, current: Exercise | undefined, course: Course | null): ScreenContext {
   const code = course ? `${course.code} ` : "";
   const key = current ? `exercise:${current.id}` : `sheet:${s.id}`;
   const rule = s.ai_policy === "no_ai" ? "graded, NO AI" : s.ai_policy === "hints_only" ? "graded, HINTS ONLY" : "";
+  const exercise = current && (s.kind === "practice" ? `problem ${current.label} of practice set ${s.id} “${s.title}”` : `${s.kind === "test" ? "question" : "exercise"} ${current.label} on ${s.title}`);
+  const args: Record<string, string> = {
+    ...((course || s.kind === "practice") && { course: course?.code ?? "no course" }), // a practice set may have none
+    ...(exercise && { exercise }),
+    ...(s.kind === "exercise" && { sheet: sheetArg(s.title) }),
+    ...(s.kind === "practice" && { practice_set: String(s.id) }),
+  };
   if (s.kind === "practice")
     return {
       key,
+      args,
       label: `${code}practice set “${s.title}”${current ? `, problem ${current.label}` : ""}`,
       detail: `practice set id ${s.id}${current ? `, exercise id ${current.id}` : ""}`,
       suggestions: current ? [`Give me a hint for problem ${current.label}`, "Check my answer", "Explain the idea behind this problem"] : undefined,
     };
   return {
     key,
+    args,
     label: `${code}${s.title}${current ? `, ${s.kind === "test" ? "question" : "exercise"} ${current.label}` : ""}`,
     detail: [`sheet id ${s.id}`, current && `exercise id ${current.id}`, rule].filter(Boolean).join(", "),
     suggestions:
       s.ai_policy === "no_ai" ? [] : current ? ["Give me a hint to get started", "Check my answer", "Which lecture pages does this build on?"] : undefined,
   };
 }
+
+/** "Exercise sheet 3 (week 38, part 1)" → "3 (week 38, part 1)": the prompts say "exercise sheet" themselves. */
+const sheetArg = (title: string) => title.replace(/^(exercise )?sheet /i, "");

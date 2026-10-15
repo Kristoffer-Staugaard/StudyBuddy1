@@ -595,11 +595,6 @@ export interface AskPrompt {
   arguments: { name: string; required: boolean; example: string }[];
 }
 
-export interface AskGuide {
-  prompts: AskPrompt[];
-  examples: string[]; // things to just type in a chat
-  tools: { name: string; summary: string; effect: "reads" | "adds" | "changes" }[];
-}
 
 /** A saved chat from the Claude panel. */
 export interface ClaudeChatSummary {
@@ -649,12 +644,13 @@ export const api = {
   deleteExercise: (id: number) => request<void>(`/exercises/${id}`, { method: "DELETE" }),
 
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
-  askGuide: () => request<AskGuide>("/assistant"),
+  /** The StudyBuddy prompts, for the Claude panel's Prompts menu. */
+  prompts: () => request<AskPrompt[]>("/assistant/prompts"),
   claudeStatus: () => request<{ installed: boolean; version: string | null }>("/claude/status"),
   claudeChats: (key?: string) => request<ClaudeChatSummary[]>(`/claude/chats${key !== undefined ? `?key=${encodeURIComponent(key)}` : ""}`),
   claudeChat: (id: number) => request<ClaudeChatDetail>(`/claude/chats/${id}`),
   deleteClaudeChat: (id: number) => request<void>(`/claude/chats/${id}`, { method: "DELETE" }),
-  /** A prompt's message, filled in, to paste into a Claude chat. */
+  /** A prompt's message, filled in, to send to Claude. */
   renderPrompt: (name: string, args: Record<string, string>) =>
     request<{ text: string }>(`/assistant/prompts/${name}`, json("POST", { arguments: args })),
   courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
