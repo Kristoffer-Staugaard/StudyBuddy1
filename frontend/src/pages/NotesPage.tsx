@@ -7,7 +7,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { api, type Course, type CourseNotes, type SemesterDetail } from "../api";
-import { CopyPromptButton } from "../ask/AskClaudeMenu";
+import { AskPromptButton } from "../ask/AskClaudeMenu";
+import { useClaudeContext } from "../ask/ClaudeProvider";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 import { MathRule } from "../notes/Math";
@@ -20,6 +21,7 @@ export function NotesPage() {
   const courses = sem.data?.courses ?? [];
   const course = courses.find((c) => c.code === params.get("course")) ?? courses[0];
   const notes = useQuery({ queryKey: ["course-notes", course?.id], queryFn: () => api.courseNotes(course!.id), enabled: !!course });
+  useClaudeContext(course ? { label: `the ${course.code} notes`, suggestions: [`Which ${course.code} topics should I review first?`, "Quiz me on this week's topics"] } : null);
   const [search, setSearch] = useState("");
 
   if (sem.isPending || (course && notes.isPending)) return <Loading />;
@@ -90,15 +92,17 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
       {missing.length > 0 && (
         <Strip tone="amber">
           {missingText(missing.map((l) => (notes.from_sheets ? l.title.split(":")[0] : l.title)).reverse(), notes.from_sheets ? "sheets" : "lectures")}{" "}
-          In Claude Desktop: + → StudyBuddy → <b>Make notes for new lectures</b> (course {course.code}), or
-          <CopyPromptButton prompt="make_notes" args={{ course: course.code }} />
+          <AskPromptButton label={`Make notes for new ${course.code} lectures`} prompt="make_notes" args={{ course: course.code }}>
+            Make notes with Claude
+          </AskPromptButton>
         </Strip>
       )}
       {notes.waiting > 0 && (
         <Strip tone="blue">
-          {notes.waiting === 1 ? "1 block is" : `${notes.waiting} blocks are`} waiting for a check. In a <b>new</b> Claude Desktop chat: + → StudyBuddy →{" "}
-          <b>Check new notes</b>, or <CopyPromptButton prompt="check_notes" args={{ course: course.code }} newChat />. Until then they stay off the
-          cheat sheet.
+          {notes.waiting === 1 ? "1 block is" : `${notes.waiting} blocks are`} waiting for a check. Until then they stay off the cheat sheet.{" "}
+          <AskPromptButton label={`Check new ${course.code} notes`} prompt="check_notes" args={{ course: course.code }} newChat>
+            Check them with Claude (new chat)
+          </AskPromptButton>
         </Strip>
       )}
 

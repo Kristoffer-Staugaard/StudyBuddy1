@@ -6,11 +6,11 @@ import { useState } from "react";
 import { useParams } from "react-router";
 
 import { api, type AskGroup, type AskGuide, type AskPrompt, type Course } from "../api";
-import { COPIED, copyPrompt } from "../ask/askClaude";
+import { useAsk } from "../ask/AskClaudeMenu";
+import { useClaude } from "../ask/ClaudeProvider";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { inputClass } from "../components/Fields";
 import { ErrorState, Loading } from "../components/States";
-import { useToast } from "../components/Toast";
 
 const GROUPS: { id: AskGroup; title: string; blurb: string }[] = [
   { id: "unstuck", title: "Get unstuck", blurb: "Hints and guiding questions, not the answer, unless you ask for it." },
@@ -36,8 +36,8 @@ export function AskClaudePage() {
       <header>
         <h1 className="text-[28px] font-semibold tracking-tight">Ask Claude</h1>
         <p className="mt-1 max-w-2xl text-sm text-zinc-400">
-          What Claude Desktop can do with StudyBuddy. Start one from the <b className="text-zinc-300">+</b> menu in a
-          chat (StudyBuddy → its name), or fill it in here, copy it and paste it into a chat.
+          What Claude can do with StudyBuddy. Send one to the Claude panel here, or copy it for Claude Desktop (where it's also
+          in a chat's <b className="text-zinc-300">+</b> menu → StudyBuddy).
         </p>
       </header>
 
@@ -62,7 +62,7 @@ export function AskClaudePage() {
       <section className="flex flex-col gap-2.5">
         <div>
           <h2 className={SECTION}>Just ask</h2>
-          <p className="mt-0.5 text-[13px] text-zinc-500">No prompt needed: type things like these in any chat.</p>
+          <p className="mt-0.5 text-[13px] text-zinc-500">No prompt needed: type things like these. Click one to ask it.</p>
         </div>
         <ul className="flex flex-wrap gap-2">
           {examples.map((e) => (
@@ -74,7 +74,7 @@ export function AskClaudePage() {
       <p className="rounded-xl border border-zinc-800 bg-[#10151c] px-5 py-3.5 text-[13px] text-zinc-400">
         Graded work keeps its rule everywhere: <b className="text-amber-300">hints only</b> means hints and concepts,
         never a solution; <b className="text-rose-300">no AI</b> means Claude won't help with it at all.
-        After a new StudyBuddy update, restart Claude Desktop to get new prompts and tools.
+        After a StudyBuddy update, restart Claude Desktop to get new prompts and tools there (the panel has them at once).
       </p>
 
       <ToolList tools={tools} />
@@ -83,24 +83,17 @@ export function AskClaudePage() {
 }
 
 const SECTION = "text-xs font-semibold tracking-[0.06em] text-zinc-500 uppercase";
+const PRIMARY = "rounded-lg bg-zinc-100 px-2.5 py-1 text-[13px] font-medium text-zinc-950 hover:bg-white";
+const SECONDARY = "shrink-0 rounded-lg border border-zinc-700 px-2.5 py-1 text-[13px] text-zinc-300 hover:border-zinc-500 hover:text-white";
 const BADGE = "rounded-full px-2 py-0.5 text-[11px]";
 
 function PromptCard({ prompt: p, courses }: { prompt: AskPrompt; courses: Course[] }) {
-  const toast = useToast();
+  const ask = useAsk();
   const [open, setOpen] = useState(false);
   const [args, setArgs] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
   const reads = p.changes.startsWith("Only reads");
-
-  const copy = async () => {
-    setError(null);
-    try {
-      await copyPrompt(p.name, args);
-      toast(COPIED);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
+  const missing = p.arguments.filter((a) => a.required && !args[a.name]?.trim()).map((a) => label(a.name).toLowerCase());
+  const item = { label: p.title, prompt: p.name, args, newChat: p.new_chat };
 
   return (
     <article className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-[18px] py-4">
@@ -109,13 +102,20 @@ function PromptCard({ prompt: p, courses }: { prompt: AskPrompt; courses: Course
           <h3 className="font-medium">{p.title}</h3>
           <p className="mt-0.5 text-sm text-zinc-400">{p.description}</p>
         </div>
-        <button
-          onClick={p.arguments.length === 0 ? copy : () => setOpen(!open)}
-          aria-expanded={p.arguments.length === 0 ? undefined : open}
-          className="shrink-0 rounded-lg border border-zinc-700 px-2.5 py-1 text-[13px] text-zinc-300 hover:border-zinc-500 hover:text-white"
-        >
-          {p.arguments.length === 0 ? "Copy" : open ? "Close" : "Fill in & copy"}
-        </button>
+        {p.arguments.length === 0 ? (
+          <span className="flex shrink-0 gap-1">
+            <button onClick={() => void ask.copy(item)} className={SECONDARY}>
+              Copy
+            </button>
+            <button onClick={() => void ask.send(item)} className={PRIMARY}>
+              Ask Claude
+            </button>
+          </span>
+        ) : (
+          <button onClick={() => setOpen(!open)} aria-expanded={open} className={SECONDARY}>
+            {open ? "Close" : "Fill in"}
+          </button>
+        )}
       </div>
       <div className="flex flex-wrap gap-1.5">
         {p.changes && (
@@ -128,7 +128,7 @@ function PromptCard({ prompt: p, courses }: { prompt: AskPrompt; courses: Course
           className="flex flex-col gap-2 border-t border-zinc-800 pt-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void copy();
+            void ask.send(item);
           }}
         >
           {p.arguments.map((a) => (
@@ -156,13 +156,17 @@ function PromptCard({ prompt: p, courses }: { prompt: AskPrompt; courses: Course
               )}
             </label>
           ))}
-          {error && <p className="text-[13px] text-rose-400">{error}</p>}
-          <button type="submit" className="self-start rounded-lg bg-zinc-100 px-3 py-1.5 text-sm font-medium text-zinc-950 hover:bg-white">
-            Copy message
-          </button>
+          {missing.length > 0 && <p className="text-[13px] text-zinc-500">Fill in: {missing.join(", ")}</p>}
+          <span className="flex gap-1.5">
+            <button type="submit" disabled={missing.length > 0} className={`${PRIMARY} disabled:opacity-30`}>
+              Ask Claude
+            </button>
+            <button type="button" disabled={missing.length > 0} onClick={() => void ask.copy(item)} className={`${SECONDARY} disabled:opacity-30`}>
+              Copy for Claude Desktop
+            </button>
+          </span>
         </form>
       )}
-      {!open && error && <p className="text-[13px] text-rose-400">{error}</p>}
     </article>
   );
 }
@@ -170,15 +174,14 @@ function PromptCard({ prompt: p, courses }: { prompt: AskPrompt; courses: Course
 const label = (name: string) => (name.charAt(0).toUpperCase() + name.slice(1)).replace(/_/g, " ");
 
 function ExampleChip({ text }: { text: string }) {
-  const toast = useToast();
+  const claude = useClaude();
+  const trimmed = text.replace(/:?\s*…$/, ""); // "Run this Python …: …" needs your own text after it
   return (
     <li>
       <button
-        onClick={async () => {
-          await navigator.clipboard.writeText(text);
-          toast(COPIED);
-        }}
-        title="Copy"
+        onClick={() => (text.endsWith("…") ? claude.setOpen(true) : claude.send(text))}
+        disabled={claude.busy}
+        title={text.endsWith("…") ? `Open Claude and write “${trimmed}…”` : "Ask Claude"}
         className="rounded-full border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-left text-[13px] text-zinc-300 hover:border-zinc-600"
       >
         “{text}”

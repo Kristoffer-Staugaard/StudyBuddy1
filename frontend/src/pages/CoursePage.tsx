@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
 import { api, type ClassSession, type Course, type Deadline, type Material, type SemesterDetail, type Sheet, type SheetKind } from "../api";
+import { useClaudeContext } from "../ask/ClaudeProvider";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 import { addDays, hh, isoDate, mondayOf, nowFor, SESSION_KIND, shortRoom, shortTitle, timetableQuery } from "../components/WeekCalendar";
@@ -48,6 +49,9 @@ export function CoursePage() {
   });
   const [adding, setAdding] = useState<SheetKind | null>(null);
   const [showDone, setShowDone] = useState(false);
+  useClaudeContext(
+    course ? { label: `the ${course.code} ${course.name} course page`, suggestions: [`What should I do next in ${course.code}?`, `Where am I behind in ${course.code}?`] } : null,
+  );
 
   if (semQuery.isPending || progress.isPending || (course && sheets.isPending)) return <Loading />;
   const error = semQuery.error ?? progress.error ?? sheets.error;

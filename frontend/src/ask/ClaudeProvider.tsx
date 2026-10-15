@@ -1,0 +1,156 @@
+// The Claude panel's state, kept above the pages so a chat survives moving around the app. Pages
+// say what's on screen (useClaudeContext), and that goes along with every message, so "give me a
+// hint" means this exercise. Claude itself runs in the backend (Claude Code on your Claude plan).
+
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { apiUrl } from "../api";
+
+export interface ChatMessage {
+  id: number;
+  role: "user" | "assistant";
+  text: string; // what Claude gets (user) or has written so far (assistant)
+  label?: string; // shown instead of a long prompt's text, e.g. "Help with exercise 1.5.9ab"
+  tools: string[]; // StudyBuddy tools Claude used for this answer, in order
+  error?: string;
+  warning?: string;
+  done?: boolean;
+}
+
+export interface ScreenContext {
+  label: string; // for Claude and the panel's header, e.g. "DS820 Exercise sheet 3, exercise 1.5.9ab"
+  detail?: string; // only for Claude: ids that save it a lookup
+  suggestions?: string[]; // starters for an empty chat
+}
+
+interface SendOptions {
+  label?: string;
+  newChat?: boolean; // checks want fresh eyes
+}
+
+interface Claude {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  messages: ChatMessage[];
+  busy: boolean;
+  screen: ScreenContext | null;
+  send: (text: string, options?: SendOptions) => void;
+  stop: () => void;
+  newChat: () => void;
+  setScreen: (screen: ScreenContext | null) => void;
+}
+
+const ClaudeContext = createContext<Claude | null>(null);
+
+export function useClaude(): Claude {
+  const claude = useContext(ClaudeContext);
+  if (!claude) throw new Error("useClaude outside ClaudeProvider");
+  return claude;
+}
+
+/** Tell the Claude panel what this page shows. */
+export function useClaudeContext(screen: ScreenContext | null) {
+  const { setScreen } = useClaude();
+  const key = JSON.stringify(screen);
+  useEffect(() => {
+    setScreen(key === "null" ? null : (JSON.parse(key) as ScreenContext));
+    return () => setScreen(null);
+  }, [key, setScreen]);
+}
+
+type StreamEvent =
+  | { type: "session"; id: string }
+  | { type: "text"; text: string }
+  | { type: "tool"; name: string }
+  | { type: "warning"; message: string }
+  | { type: "done"; session_id: string }
+  | { type: "error"; message: string };
+
+/** POST a message and read the server-sent events as they arrive. */
+async function streamChat(body: object, onEvent: (e: StreamEvent) => void, signal: AbortSignal) {
+  const res = await fetch(apiUrl("/claude/chat"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok || !res.body) throw new Error(`The backend answered ${res.status}.`);
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop()!;
+    for (const part of parts) if (part.startsWith("data: ")) onEvent(JSON.parse(part.slice(6)) as StreamEvent);
+  }
+}
+
+let nextId = 1;
+
+export function ClaudeProvider({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [screen, setScreen] = useState<ScreenContext | null>(null);
+  const session = useRef<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+
+  const stop = useCallback(() => abort.current?.abort(), []);
+  const newChat = useCallback(() => {
+    abort.current?.abort();
+    session.current = null;
+    setMessages([]);
+  }, []);
+
+  const send = useCallback((text: string, options: SendOptions = {}) => {
+    if (abort.current || !text.trim()) return; // one answer at a time
+    if (options.newChat) {
+      session.current = null;
+      setMessages([]);
+    }
+    setOpen(true);
+    const answerId = nextId + 1;
+    setMessages((ms) => [
+      ...ms,
+      { id: nextId++, role: "user", text, label: options.label, tools: [] },
+      { id: nextId++, role: "assistant", text: "", tools: [] },
+    ]);
+    const update = (change: (m: ChatMessage) => Partial<ChatMessage>) =>
+      setMessages((ms) => ms.map((m) => (m.id === answerId ? { ...m, ...change(m) } : m)));
+
+    const s = screenRef.current;
+    const controller = new AbortController();
+    abort.current = controller;
+    setBusy(true);
+    streamChat(
+      { message: text, session_id: session.current, context: s ? [s.label, s.detail].filter(Boolean).join(" · ") : "" },
+      (e) => {
+        if (e.type === "session") session.current = e.id;
+        else if (e.type === "text") update((m) => ({ text: m.text + e.text }));
+        else if (e.type === "tool") update((m) => ({ tools: [...m.tools, e.name] }));
+        else if (e.type === "warning") update(() => ({ warning: e.message }));
+        else if (e.type === "error") update(() => ({ error: e.message, done: true }));
+        else if (e.type === "done") update(() => ({ done: true }));
+      },
+      controller.signal,
+    )
+      .catch((err: unknown) => {
+        const stopped = err instanceof DOMException && err.name === "AbortError";
+        update(() => (stopped ? { done: true, warning: "Stopped." } : { done: true, error: err instanceof Error ? err.message : String(err) }));
+      })
+      .finally(() => {
+        abort.current = null;
+        setBusy(false);
+      });
+  }, []);
+
+  const value = useMemo(
+    () => ({ open, setOpen, messages, busy, screen, send, stop, newChat, setScreen }),
+    [open, messages, busy, screen, send, stop, newChat],
+  );
+  return <ClaudeContext.Provider value={value}>{children}</ClaudeContext.Provider>;
+}

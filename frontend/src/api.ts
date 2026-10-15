@@ -437,7 +437,7 @@ export class ApiError extends Error {
 // Time travel for testing: open the app with ?today=2026-10-14 to pretend it's that date.
 const todayOverride = new URLSearchParams(window.location.search).get("today");
 
-function apiUrl(path: string): string {
+export function apiUrl(path: string): string {
   const url = new URL(`/api${path}`, window.location.origin);
   if (todayOverride) url.searchParams.set("today", todayOverride);
   return url.toString();
@@ -636,6 +636,7 @@ export const api = {
 
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
   askGuide: () => request<AskGuide>("/assistant"),
+  claudeStatus: () => request<{ installed: boolean; version: string | null }>("/claude/status"),
   /** A prompt's message, filled in, to paste into a Claude chat. */
   renderPrompt: (name: string, args: Record<string, string>) =>
     request<{ text: string }>(`/assistant/prompts/${name}`, json("POST", { arguments: args })),

@@ -6,6 +6,7 @@ import { api, materialFileUrl, type Confidence, type Course, type Exercise, type
 import { AskClaudeMenu, type AskItem } from "../ask/AskClaudeMenu";
 import { ScrollRow } from "../components/ScrollRow";
 import { ExerciseNotes } from "../notes/ExerciseNotes";
+import { useClaudeContext, type ScreenContext } from "../ask/ClaudeProvider";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { inputClass } from "../components/Fields";
 import { PdfViewer } from "../components/PdfViewer";
@@ -38,6 +39,8 @@ export function WorkspacePage() {
   const exercisesNow = sheet.data?.exercises ?? [];
   const current = exercisesNow.find((e) => e.id === Number(params.get("e"))) ?? exercisesNow[0];
   const book = useQuery({ ...bookQuery(current?.id ?? -1), enabled: !!sheet.data?.book_id && !!current });
+  const courseNow = sem.data?.courses.find((c) => c.id === sheet.data?.course_id) ?? null;
+  useClaudeContext(sheet.data ? workspaceScreen(sheet.data, current, courseNow) : null);
 
   if (sem.isPending || sheet.isPending || materials.isPending) return <Loading />;
   const error = sem.error ?? sheet.error ?? materials.error;
@@ -402,4 +405,22 @@ function askItems(s: Sheet, current: Exercise | undefined, course: Course | null
   if (practice && s.made_by === "tutor")
     items.push({ label: "Check this set's problems", prompt: "check_practice", args: { practice_set: String(s.id) }, newChat: true });
   return items;
+}
+
+/** What the Claude panel is told about this screen. */
+function workspaceScreen(s: Sheet, current: Exercise | undefined, course: Course | null): ScreenContext {
+  const code = course ? `${course.code} ` : "";
+  const rule = s.ai_policy === "no_ai" ? "graded, NO AI" : s.ai_policy === "hints_only" ? "graded, HINTS ONLY" : "";
+  if (s.kind === "practice")
+    return {
+      label: `${code}practice set “${s.title}”${current ? `, problem ${current.label}` : ""}`,
+      detail: `practice set id ${s.id}${current ? `, exercise id ${current.id}` : ""}`,
+      suggestions: current ? [`Give me a hint for problem ${current.label}`, "Check my answer", "Explain the idea behind this problem"] : undefined,
+    };
+  return {
+    label: `${code}${s.title}${current ? `, ${s.kind === "test" ? "question" : "exercise"} ${current.label}` : ""}`,
+    detail: [`sheet id ${s.id}`, current && `exercise id ${current.id}`, rule].filter(Boolean).join(", "),
+    suggestions:
+      s.ai_policy === "no_ai" ? [] : current ? ["Give me a hint to get started", "Check my answer", "Which lecture pages does this build on?"] : undefined,
+  };
 }
