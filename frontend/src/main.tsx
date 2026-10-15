@@ -5,6 +5,7 @@ import { createBrowserRouter, RouterProvider } from "react-router";
 
 import "./index.css";
 import { Layout } from "./components/Layout";
+import { AskClaudePage } from "./pages/AskClaudePage";
 import { Loading } from "./components/States";
 import { CheatSheetPage } from "./pages/CheatSheetPage";
 import { CoursePage } from "./pages/CoursePage";
@@ -33,6 +34,7 @@ const router = createBrowserRouter([
       { path: "s/:slug/notes", element: <NotesPage /> },
       { path: "s/:slug/notes/cheat-sheet", element: <CheatSheetPage /> },
       { path: "s/:slug/notes/:topicId", element: <TopicPage /> },
+      { path: "s/:slug/ask", element: <AskClaudePage /> },
       // The viewer pulls in PDF.js (~1 MB), so load it only when a PDF is opened.
       {
         path: "s/:slug/w/:sheetId",

@@ -581,6 +581,26 @@ export interface NoteSearchHit {
 
 export type NoteBlockInput = Pick<NoteBlock, "heading"> & Partial<Pick<NoteBlock, "kind" | "body_md" | "rule_md" | "section">>;
 
+// --- Ask Claude (what the Claude Desktop connector can do) ---
+
+export type AskGroup = "unstuck" | "check" | "practice" | "notes" | "more";
+
+export interface AskPrompt {
+  name: string; // what the connector calls it, e.g. "help_with_exercise"
+  title: string; // what Claude Desktop's + menu shows
+  description: string;
+  new_chat: boolean; // meant for a fresh chat (a second pair of eyes)
+  group: AskGroup;
+  changes: string; // what it changes in the app, e.g. "Only reads"
+  arguments: { name: string; required: boolean; example: string }[];
+}
+
+export interface AskGuide {
+  prompts: AskPrompt[];
+  examples: string[]; // things to just type in a chat
+  tools: { name: string; summary: string; effect: "reads" | "adds" | "changes" }[];
+}
+
 export const api = {
   semesters: () => request<SemesterSummary[]>("/semesters"),
   currentSemester: () => request<SemesterDetail>("/semesters/current"),
@@ -615,6 +635,10 @@ export const api = {
   deleteExercise: (id: number) => request<void>(`/exercises/${id}`, { method: "DELETE" }),
 
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
+  askGuide: () => request<AskGuide>("/assistant"),
+  /** A prompt's message, filled in, to paste into a Claude chat. */
+  renderPrompt: (name: string, args: Record<string, string>) =>
+    request<{ text: string }>(`/assistant/prompts/${name}`, json("POST", { arguments: args })),
   courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
   topic: (id: number) => request<TopicDetail>(`/topics/${id}`),
   exerciseNotes: (exerciseId: number) => request<ExerciseNotes>(`/exercises/${exerciseId}/notes`),

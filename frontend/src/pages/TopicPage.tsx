@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, type TopicDetail } from "../api";
+import { AskClaudeMenu } from "../ask/AskClaudeMenu";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
@@ -70,6 +71,14 @@ export function TopicPage() {
               <h1 className="mt-1 text-[28px] font-semibold tracking-tight">{t.title}</h1>
             </div>
             <div className="no-print flex flex-wrap items-center gap-2">
+              <AskClaudeMenu
+                items={[
+                  { label: "Practice this topic", prompt: "practice_topic", args: { topic: t.title, course: course.code } },
+                  ...(tutorBlocks.some((b) => b.check_status === "unchecked")
+                    ? [{ label: "Check new notes", prompt: "check_notes", args: { course: course.code }, newChat: true }]
+                    : []),
+                ]}
+              />
               <div role="tablist" aria-label="Show" className="flex gap-0.5 rounded-lg border border-zinc-800 bg-zinc-900 p-[3px]">
                 {(["Notes", "Cheat sheet"] as const).map((label) => {
                   const selected = (label === "Cheat sheet") === cheat;

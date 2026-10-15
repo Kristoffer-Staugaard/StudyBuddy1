@@ -24,6 +24,7 @@ const ICONS = {
   tests: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 12l3 3 5-6" /></>,
   practice: <path d="M4 20l4-1 11-11-3-3L5 16z" />,
   notes: <><path d="M6 3h9l4 4v14H6z" /><path d="M15 3v4h4" /><path d="M9 12h7" /><path d="M9 16h5" /></>,
+  ask: <><path d="M4 5h16v11H9l-5 4z" /><path d="M9 10h.01" /><path d="M12 10h.01" /><path d="M15 10h.01" /></>,
   library: <><path d="M5 4h4v16H5z" /><path d="M11 4h4v16h-4z" /><path d="M17 5l3 1-3 14-3-1z" /></>,
 };
 
@@ -33,6 +34,7 @@ const PAGES = [
   { label: "Practice", path: "/practice", icon: ICONS.practice, end: false },
   { label: "Notes", path: "/notes", icon: ICONS.notes, end: false },
   { label: "Library", path: "/library", icon: ICONS.library, end: false },
+  { label: "Ask Claude", path: "/ask", icon: ICONS.ask, end: false },
 ];
 
 function useCourses(slug: string) {

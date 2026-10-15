@@ -2,7 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 
-import { api, materialFileUrl, type Confidence, type Course, type Exercise, type ExerciseUpdate, type Material, type Status } from "../api";
+import { api, materialFileUrl, type Confidence, type Course, type Exercise, type ExerciseUpdate, type Material, type Sheet, type Status } from "../api";
+import { AskClaudeMenu, type AskItem } from "../ask/AskClaudeMenu";
 import { ScrollRow } from "../components/ScrollRow";
 import { ExerciseNotes } from "../notes/ExerciseNotes";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
@@ -84,6 +85,9 @@ export function WorkspacePage() {
                 {done} of {total} done
               </span>
             )}
+            <span className="ml-auto">
+              <AskClaudeMenu items={askItems(s, current, course, noun)} />
+            </span>
           </div>
         )}
       </header>
@@ -378,4 +382,24 @@ function StatusBar(props: { exercise: Exercise; slug: string; courseId: number |
       {error && <span className="text-xs text-rose-600">{error}</span>}
     </div>
   );
+}
+
+/** Ask Claude about what's on screen. Nothing for graded work with no AI help. */
+function askItems(s: Sheet, current: Exercise | undefined, course: Course | null, noun: string): AskItem[] {
+  if (s.ai_policy === "no_ai") return [];
+  const practice = s.kind === "practice";
+  const courseArg = course?.code ?? "no course";
+  const items: AskItem[] = [];
+  if (current) {
+    const exercise = practice ? `problem ${current.label} of practice set ${s.id} “${s.title}”` : `exercise ${current.label} on ${s.title}`;
+    const name = `${practice ? noun.toLowerCase() : "exercise"} ${current.label}`;
+    items.push(
+      { label: `Help with ${name}`, prompt: "help_with_exercise", args: { course: courseArg, exercise } },
+      { label: `Check my work on ${name}`, prompt: "check_my_work", args: { course: courseArg, exercise } },
+    );
+  }
+  if (s.kind === "exercise" && course) items.push({ label: "Practice for this sheet", prompt: "practice_sheet", args: { course: course.code, sheet: s.title.replace(/^(exercise )?sheet /i, "") } });
+  if (practice && s.made_by === "tutor")
+    items.push({ label: "Check this set's problems", prompt: "check_practice", args: { practice_set: String(s.id) }, newChat: true });
+  return items;
 }

@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { api, type Course, type CourseNotes, type SemesterDetail } from "../api";
+import { CopyPromptButton } from "../ask/AskClaudeMenu";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { ErrorState, Loading } from "../components/States";
 import { MathRule } from "../notes/Math";
@@ -89,13 +90,15 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
       {missing.length > 0 && (
         <Strip tone="amber">
           {missingText(missing.map((l) => (notes.from_sheets ? l.title.split(":")[0] : l.title)).reverse(), notes.from_sheets ? "sheets" : "lectures")}{" "}
-          In Claude Desktop: + → StudyBuddy → <b>Make notes for new lectures</b> (course {course.code}).
+          In Claude Desktop: + → StudyBuddy → <b>Make notes for new lectures</b> (course {course.code}), or
+          <CopyPromptButton prompt="make_notes" args={{ course: course.code }} />
         </Strip>
       )}
       {notes.waiting > 0 && (
         <Strip tone="blue">
           {notes.waiting === 1 ? "1 block is" : `${notes.waiting} blocks are`} waiting for a check. In a <b>new</b> Claude Desktop chat: + → StudyBuddy →{" "}
-          <b>Check new notes</b>. Until then they stay off the cheat sheet.
+          <b>Check new notes</b>, or <CopyPromptButton prompt="check_notes" args={{ course: course.code }} newChat />. Until then they stay off the
+          cheat sheet.
         </Strip>
       )}
 
