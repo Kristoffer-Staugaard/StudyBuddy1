@@ -72,7 +72,7 @@ export function PromptMenu() {
         Prompts
       </button>
       {open && (
-        <div className="absolute bottom-full left-0 z-30 mb-2 max-h-[70vh] w-[22rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl">
+        <div className="animate-pop-up absolute bottom-full left-0 z-30 mb-2 max-h-[70vh] w-[22rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 shadow-xl">
           {filling ? (
             <PromptForm prompt={filling} initial={screen?.args ?? {}} onBack={() => setFilling(null)} onSend={(args) => send(filling, args)} />
           ) : prompts.isPending ? (

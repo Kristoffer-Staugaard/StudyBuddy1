@@ -19,7 +19,7 @@ export function SemesterSwitcher({ compact = false }: { compact?: boolean }) {
       <select
         value={selected}
         onChange={(e) => navigate(`/s/${e.target.value}${section}`)}
-        className={`min-w-0 rounded-md border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${compact ? "max-w-32 px-1.5 py-0.5 text-xs text-zinc-300" : "px-2 py-1"}`}
+        className={`min-w-0 rounded-md border border-zinc-300 bg-white hover:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900 ${compact ? "max-w-32 px-1.5 py-0.5 text-xs text-zinc-300" : "px-2 py-1"}`}
       >
         {semesters.map((s) => (
           <option key={s.slug} value={s.slug}>

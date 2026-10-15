@@ -41,7 +41,7 @@ export function CheatSheetPage() {
           </p>
         </div>
         <div className="no-print flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[13px] text-zinc-300">
+          <label className="flex cursor-pointer items-center gap-1.5 text-[13px] text-zinc-300 hover:text-white">
             <input type="checkbox" checked={approvedOnly} onChange={(e) => setApprovedOnly(e.target.checked)} className="accent-indigo-500" /> Only print approved rows
           </label>
           <button onClick={() => window.print()} disabled={onPaper === 0} className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-sm font-medium text-zinc-950 hover:bg-white disabled:opacity-40">

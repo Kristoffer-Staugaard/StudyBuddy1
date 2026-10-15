@@ -147,7 +147,7 @@ function SetCard({ set, slug, color = "#8696a7" }: { set: PracticeSet; slug: str
   const total = set.exercises.length;
   const started = set.exercises.some((e) => e.status !== "not_started");
   return (
-    <Link to={`/s/${slug}/w/${set.id}`} className={`${CARD} border-zinc-800 hover:border-zinc-600 hover:no-underline`}>
+    <Link to={`/s/${slug}/w/${set.id}`} className={`${CARD} lift press-card border-zinc-800 hover:border-zinc-600 hover:no-underline`}>
       <span className="font-semibold">{set.title}</span>
       {(set.course_code || set.tags.length > 0) && (
         <span className="flex flex-wrap items-center gap-1.5">

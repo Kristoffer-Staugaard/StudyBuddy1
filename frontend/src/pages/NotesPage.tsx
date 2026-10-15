@@ -39,7 +39,7 @@ export function NotesPage() {
           </p>
         </div>
         {course && (
-          <Link to={`/s/${slug}/notes/cheat-sheet?course=${course.code}`} className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-sm font-medium text-zinc-950 hover:bg-white hover:no-underline">
+          <Link to={`/s/${slug}/notes/cheat-sheet?course=${course.code}`} className="press rounded-lg bg-zinc-100 px-3.5 py-1.5 text-sm font-medium text-zinc-950 hover:bg-white hover:no-underline">
             {course.code} cheat sheet
           </Link>
         )}
@@ -118,7 +118,7 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
                 <Link
                   key={h.block.id}
                   to={`/s/${sem.slug}/notes/${h.topic_id}${h.block.kind === "cheat" ? "?view=cheat" : ""}#block-${h.block.id}`}
-                  className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-[10px] border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 hover:border-zinc-600 hover:no-underline"
+                  className="press-card flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-[10px] border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 hover:border-zinc-600 hover:no-underline"
                 >
                   <span className="font-medium">{h.block.heading}</span>
                   {h.block.kind === "cheat" && (
@@ -151,7 +151,7 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
               const needs = topicNeeds(t);
               const pct = t.exercises_total ? Math.round((100 * t.exercises_done) / t.exercises_total) : 0;
               return (
-                <Link key={t.id} to={`/s/${sem.slug}/notes/${t.id}`} className="flex flex-col gap-[7px] rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3.5 hover:border-zinc-600 hover:no-underline">
+                <Link key={t.id} to={`/s/${sem.slug}/notes/${t.id}`} className="lift press-card flex flex-col gap-[7px] rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3.5 hover:border-zinc-600 hover:no-underline">
                   <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                     <span className="text-base font-semibold">{t.title}</span>
                     <span className="text-[13px] text-zinc-400">{topicMeta(t, sem.weeks)}</span>
@@ -192,7 +192,9 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
                 return (
                   <div key={l.material_id} className="flex flex-col gap-0.5 text-sm">
                     <span>
-                      <Link to={`/s/${sem.slug}/m/${l.material_id}`}>{lectureLabel([l]) || l.title}</Link>
+                      <Link to={`/s/${sem.slug}/m/${l.material_id}`} className="underline-offset-2 hover:text-white hover:underline">
+                        {lectureLabel([l]) || l.title}
+                      </Link>
                       {week && <span className="text-zinc-500"> · W{week}</span>}
                     </span>
                     {!l.done ? (

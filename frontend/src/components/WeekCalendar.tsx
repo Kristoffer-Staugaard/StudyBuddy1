@@ -131,7 +131,11 @@ function WeekPicker({ weeks, today, selected, onPick }: { weeks: Week[]; today: 
       {shown.map((w) => {
         const current = w.start === currentMonday;
         const past = w.start < currentMonday;
-        const tone = current ? "border-zinc-100 bg-zinc-100 text-zinc-950" : past ? "border-transparent bg-[#1a2230] text-zinc-500" : "border-zinc-700 text-zinc-300";
+        const tone = current
+          ? "border-zinc-100 bg-zinc-100 text-zinc-950 hover:bg-white"
+          : past
+            ? "border-transparent bg-[#1a2230] text-zinc-500 hover:bg-[#232d3d] hover:text-zinc-300"
+            : "border-zinc-700 text-zinc-300 hover:border-zinc-500 hover:text-white";
         return (
           <button
             key={w.start}
@@ -153,7 +157,7 @@ function WeekPicker({ weeks, today, selected, onPick }: { weeks: Week[]; today: 
         <button
           onClick={() => onPick(exams.start)}
           aria-pressed={selected >= exams.start}
-          className="flex shrink-0 items-center rounded-md bg-amber-950/60 px-3 text-xs font-medium text-amber-300"
+          className="flex shrink-0 items-center rounded-md bg-amber-950/60 px-3 text-xs font-medium text-amber-300 hover:bg-amber-900/60 hover:text-amber-200"
         >
           Exams
         </button>

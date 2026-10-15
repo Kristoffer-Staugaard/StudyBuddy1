@@ -206,7 +206,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
             value={variables}
             onChange={(e) => setVariables(Number(e.target.value))}
             aria-label="Number of variable columns"
-            className="rounded-md border border-zinc-300 bg-white px-1.5 py-0.5 dark:border-zinc-700 dark:bg-zinc-900"
+            className="rounded-md border border-zinc-300 bg-white px-1.5 py-0.5 hover:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
           >
             {Array.from({ length: Math.min(columns, 6) }, (_, i) => i + 1).map((n) => (
               <option key={n} value={n}>

@@ -101,7 +101,7 @@ export function TopicPage() {
               </div>
               {cheat ? (
                 <>
-                  <label className="flex items-center gap-1.5 text-[13px] text-zinc-300">
+                  <label className="flex cursor-pointer items-center gap-1.5 text-[13px] text-zinc-300 hover:text-white">
                     <input type="checkbox" checked={approvedOnly} onChange={(e) => setApprovedOnly(e.target.checked)} className="accent-indigo-500" /> Only print approved rows
                   </label>
                   <button onClick={() => window.print()} className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm hover:border-zinc-500">
@@ -180,7 +180,7 @@ export function TopicPage() {
             <section className="flex flex-col gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-[18px] py-4 text-sm">
               <h2 className="text-[15px] font-semibold">On this page</h2>
               {concepts.map((b) => (
-                <a key={b.id} href={`#block-${b.id}`} className="text-zinc-300">
+                <a key={b.id} href={`#block-${b.id}`} className="text-zinc-300 underline-offset-2 hover:text-white hover:underline">
                   {b.heading}
                 </a>
               ))}

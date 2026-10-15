@@ -50,7 +50,7 @@ const doing = (tool: string) => DOING[tool] ?? `Using ${tool}`;
 const STARTERS = ["What should I work on now?", "What am I behind on?", "What's due this week?"];
 
 export default function ClaudePanel() {
-  const { setOpen, messages, chatId, busy, screen, send, stop, newChat, openChat } = useClaude();
+  const { open, setOpen, messages, chatId, busy, screen, send, stop, newChat, openChat } = useClaude();
   const [history, setHistory] = useState(false);
   const here = useQuery({
     queryKey: ["claude-chats", screen?.key ?? ""],
@@ -69,9 +69,10 @@ export default function ClaudePanel() {
     end.current?.scrollIntoView({ block: "end" });
   }, [messages]);
   useEffect(() => {
-    input.current?.focus();
-  }, []);
+    if (open) input.current?.focus({ preventScroll: true }); // each time it slides in (it stays mounted)
+  }, [open]);
   useEffect(() => {
+    if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || busy) return;
       if (history) setHistory(false);
@@ -79,7 +80,7 @@ export default function ClaudePanel() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy, history, setOpen]);
+  }, [open, busy, history, setOpen]);
 
   const submit = (text = draft) => {
     if (!text.trim() || busy) return;
@@ -277,7 +278,7 @@ const when = (iso: string) => {
 function ChatRow({ chat: c, current, onOpen, onDelete }: { chat: ClaudeChatSummary; current?: boolean; onOpen: () => void; onDelete?: () => void }) {
   return (
     <div className={`group flex items-start rounded-lg border ${current ? "border-sky-800 bg-sky-950/30" : "border-zinc-800 hover:border-zinc-600"}`}>
-      <button onClick={onOpen} className="min-w-0 flex-1 px-3 py-2 text-left">
+      <button onClick={onOpen} className="press-card min-w-0 flex-1 px-3 py-2 text-left">
         <span className="block truncate text-sm">{c.title}</span>
         <span className="block truncate text-xs text-zinc-500">
           {when(c.updated_at)} · {c.messages} message{c.messages === 1 ? "" : "s"}

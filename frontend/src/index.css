@@ -21,6 +21,35 @@
   --color-zinc-800: #1e2632;
   --color-zinc-900: #141922;
   --color-zinc-950: #0b0e13;
+
+  /* Things that open: menus drop in, dialogs fade, the phone menu slides in. (The Claude panel
+     slides with a transition in Layout, so it can slide out too.) */
+  --animate-pop-in: pop-in 140ms cubic-bezier(0.2, 0, 0, 1);
+  --animate-pop-up: pop-up 140ms cubic-bezier(0.2, 0, 0, 1);
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-slide-in-left: slide-in-left 200ms cubic-bezier(0.2, 0, 0, 1);
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+  }
+  @keyframes pop-up {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes slide-in-left {
+    from {
+      transform: translateX(-100%);
+    }
+  }
 }
 
 html {
@@ -65,6 +94,66 @@ html {
 
 body {
   @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+}
+
+/* Motion. Everything you can point at eases into its hover look instead of snapping, and buttons
+   dip a little when pressed. In a layer, so a component's own transition- or active: class wins.
+   Tailwind moves things with the translate/scale properties, so those are listed too. */
+@layer base {
+  a,
+  button,
+  summary,
+  select,
+  label,
+  input,
+  textarea,
+  [role="tab"],
+  [role="menuitem"],
+  [role="option"] {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, translate, scale;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+    transition-duration: 150ms;
+  }
+  /* Pressed: a quick dip. Not menu rows and list options, where a whole row shrinking looks odd. */
+  button:not(:disabled):not([role="menuitem"]):not([role="option"]):active {
+    transform: scale(0.96);
+    transition-duration: 60ms;
+  }
+}
+/* For links that look like buttons ("Work on this →") and for cards you click. */
+@utility press {
+  &:active {
+    transform: scale(0.96);
+    transition-duration: 60ms;
+  }
+}
+@utility press-card {
+  &:active {
+    transform: scale(0.985);
+    transition-duration: 60ms;
+  }
+}
+/* Cards you click lift a little under the pointer. */
+@utility lift {
+  &:hover {
+    translate: 0 -2px;
+    box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+  button:active,
+  .press:active,
+  .press-card:active,
+  .lift:hover {
+    transform: none !important;
+    translate: none !important;
+  }
 }
 
 /* Notes editor (TipTap) */

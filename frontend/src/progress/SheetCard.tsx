@@ -65,7 +65,7 @@ export function SheetCard({ sheet, slug, week, today, color = "#8696a7", book, d
           )}
           <Link
             to={`/s/${slug}/w/${sheet.id}`}
-            className="rounded-[7px] bg-zinc-100 px-2.5 py-1 text-[13px] font-medium text-zinc-950 hover:bg-white hover:no-underline"
+            className="press rounded-[7px] bg-zinc-100 px-2.5 py-1 text-[13px] font-medium text-zinc-950 hover:bg-white hover:no-underline"
           >
             Work on this →
           </Link>
@@ -354,7 +354,7 @@ function SheetMenu({ title, open, setOpen, items }: { title: string; open: boole
         ⋯
       </button>
       {open && (
-        <div className="absolute top-full right-0 z-30 mt-1 w-56 rounded-xl border border-zinc-200 bg-white p-1 text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="animate-pop-in absolute top-full right-0 z-30 mt-1 w-56 rounded-xl border border-zinc-200 bg-white p-1 text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
           {items.filter(Boolean).map((item) => {
             const { label, onClick, danger } = item as Exclude<MenuEntry, false>;
             return (

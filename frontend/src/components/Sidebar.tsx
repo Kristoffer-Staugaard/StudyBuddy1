@@ -50,7 +50,7 @@ export function Sidebar({ slug }: { slug: string }) {
   return (
     <div className="flex h-full flex-col gap-5 px-3 py-4">
       <div className="flex items-center justify-between gap-2 px-2">
-        <Link to="/" className="font-semibold tracking-tight">
+        <Link to="/" className="font-semibold tracking-tight hover:text-sky-200">
           StudyBuddy
         </Link>
         <SemesterSwitcher compact />

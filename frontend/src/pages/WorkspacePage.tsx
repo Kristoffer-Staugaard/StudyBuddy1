@@ -294,10 +294,10 @@ function SheetSide(props: {
 }
 
 const PICK_STYLE: Record<string, string> = {
-  not_started: "border-zinc-300 text-zinc-700 dark:border-zinc-600 dark:text-zinc-200",
-  in_progress: "border-amber-400 bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  done: "border-emerald-600 bg-emerald-600 text-white",
-  skipped: "border-zinc-200 text-zinc-400 line-through dark:border-zinc-700",
+  not_started: "border-zinc-300 text-zinc-700 hover:border-zinc-400 dark:border-zinc-600 dark:text-zinc-200",
+  in_progress: "border-amber-400 bg-amber-100 text-amber-900 hover:border-amber-300 dark:bg-amber-950 dark:text-amber-200",
+  done: "border-emerald-600 bg-emerald-600 text-white hover:border-emerald-400 hover:bg-emerald-500",
+  skipped: "border-zinc-200 text-zinc-400 line-through hover:border-zinc-500 dark:border-zinc-700",
 };
 
 function ExercisePicker(props: { exercises: Exercise[]; current: Exercise; worked: Map<number, boolean>; onSelect: (e: Exercise) => void }) {
@@ -370,8 +370,8 @@ function StatusBar(props: { exercise: Exercise; slug: string; courseId: number |
           className={`rounded-md border px-2.5 py-1 text-xs ${
             active(b)
               ? b.status === "done"
-                ? "border-emerald-600 bg-emerald-600 text-white"
-                : "border-zinc-500 bg-zinc-200 dark:bg-zinc-700"
+                ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-500"
+                : "border-zinc-500 bg-zinc-200 hover:border-zinc-400 dark:bg-zinc-700"
               : "border-zinc-300 text-zinc-600 hover:border-zinc-500 dark:border-zinc-700 dark:text-zinc-300"
           }`}
         >

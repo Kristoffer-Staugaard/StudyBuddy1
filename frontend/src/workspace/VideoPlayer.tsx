@@ -44,9 +44,9 @@ export function WatchFirst({ setId }: { setId: number }) {
 
   return (
     <section aria-label="Watch first" className="mb-3 space-y-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3">
-      <button onClick={() => setOpen(!open)} className="flex w-full items-baseline justify-between gap-2 text-left">
+      <button onClick={() => setOpen(!open)} className="group flex w-full items-baseline justify-between gap-2 text-left active:transform-none">
         <h3 className="text-[15px] font-semibold">Watch first</h3>
-        <span className="text-xs text-zinc-400">{open ? "Hide" : `${videos?.length ?? 0} video${videos?.length === 1 ? "" : "s"} · Show`}</span>
+        <span className="text-xs text-zinc-400 group-hover:text-white">{open ? "Hide" : `${videos?.length ?? 0} video${videos?.length === 1 ? "" : "s"} · Show`}</span>
       </button>
       {open && (
         <>

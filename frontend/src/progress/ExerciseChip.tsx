@@ -10,12 +10,12 @@ import { useProgressMutation } from "./sheetLogic";
 
 export const CHIP: Record<string, string> = {
   not_started: "border-zinc-700 text-zinc-300 hover:border-zinc-500",
-  in_progress: "border-amber-900 bg-[#2a2210] text-amber-300",
+  in_progress: "border-amber-900 bg-[#2a2210] text-amber-300 hover:border-amber-600",
   // Solid → half → outline: how independently it was solved.
-  done_solo: "border-green-900 bg-[#0f2a22] text-emerald-300",
-  done_hints: "border-green-900/70 bg-[#0f2a22]/45 text-emerald-300/90",
-  done_solution: "border-green-900 bg-transparent text-emerald-400/80",
-  skipped: "border-zinc-800 text-zinc-500 line-through",
+  done_solo: "border-green-900 bg-[#0f2a22] text-emerald-300 hover:border-emerald-600",
+  done_hints: "border-green-900/70 bg-[#0f2a22]/45 text-emerald-300/90 hover:border-emerald-600",
+  done_solution: "border-green-900 bg-transparent text-emerald-400/80 hover:border-emerald-600",
+  skipped: "border-zinc-800 text-zinc-500 line-through hover:border-zinc-600",
 };
 
 const DESCRIBE: Record<string, string> = {
@@ -93,7 +93,7 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
       {open && (
         <div
           role="menu"
-          className="absolute top-full left-0 z-30 mt-1 w-64 rounded-xl border border-zinc-200 bg-white p-2 text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
+          className="animate-pop-in absolute top-full left-0 z-30 mt-1 w-64 rounded-xl border border-zinc-200 bg-white p-2 text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
         >
           <p className="px-2 pt-1 pb-2 text-xs text-zinc-500">
             Exercise {e.label} · {DESCRIBE[key]}

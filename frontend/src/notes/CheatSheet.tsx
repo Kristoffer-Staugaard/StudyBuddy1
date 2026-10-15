@@ -139,7 +139,7 @@ function CheatRow({ row: r, slug, printed, sections }: { row: NoteBlock; slug: s
       {r.sources.map((s, i) => (
         <span key={`${s.material_id}-${s.pages}`}>
           {checked && i === 0 && <span className="text-emerald-300">✓ </span>}
-          <Link to={`/s/${slug}/m/${s.material_id}#page=${s.first_page}`} className="text-zinc-300">
+          <Link to={`/s/${slug}/m/${s.material_id}#page=${s.first_page}`} className="text-zinc-300 underline-offset-2 hover:text-white hover:underline">
             {sourceLabel(s)}
           </Link>
         </span>

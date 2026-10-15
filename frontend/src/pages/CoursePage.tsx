@@ -188,7 +188,7 @@ export function CoursePage() {
   );
 }
 
-const BUTTON = "rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-100 hover:border-zinc-500 hover:no-underline";
+const BUTTON = "press rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-100 hover:border-zinc-500 hover:no-underline";
 
 /** "3 sheets from weeks 37–38 are done." */
 function doneSummary(done: Sheet[], sem: SemesterDetail): string {
@@ -394,7 +394,7 @@ function Practice({ course, sem }: { course: Course; sem: SemesterDetail }) {
       })}
       <Link
         to={`/s/${sem.slug}/practice?new=${course.code}`}
-        className="self-start rounded-[7px] border border-zinc-700 px-2.5 py-1 text-[13px] hover:border-zinc-500 hover:no-underline"
+        className="press self-start rounded-[7px] border border-zinc-700 px-2.5 py-1 text-[13px] hover:border-zinc-500 hover:no-underline"
       >
         + New practice set
       </Link>

@@ -146,7 +146,7 @@ function ContinueCard({ sem }: { sem: SemesterDetail }) {
         <>
           <Link
             to={`/s/${sem.slug}/w/${last.sheet_id}?e=${last.next_id ?? last.exercise_id}`}
-            className="flex flex-col gap-1.5 rounded-lg border border-zinc-700 bg-[#1a2230] p-3.5 hover:border-zinc-500 hover:no-underline"
+            className="lift press-card flex flex-col gap-1.5 rounded-lg border border-zinc-700 bg-[#1a2230] p-3.5 hover:border-zinc-500 hover:no-underline"
           >
             <span className="text-xs text-zinc-400">Last worked on {when(new Date(last.worked_at), sem.today)}</span>
             <span className="font-semibold">
@@ -172,7 +172,7 @@ function ContinueCard({ sem }: { sem: SemesterDetail }) {
             <>
               <p className="mt-1 text-xs font-semibold tracking-wider text-zinc-500 uppercase">Started, not finished</p>
               {data.started.map((e) => (
-                <Link key={e.exercise_id} to={`/s/${sem.slug}/w/${e.sheet_id}?e=${e.exercise_id}`} className="flex justify-between gap-3 text-sm">
+                <Link key={e.exercise_id} to={`/s/${sem.slug}/w/${e.sheet_id}?e=${e.exercise_id}`} className="-mx-2 -my-1 flex justify-between gap-3 rounded-md px-2 py-1 text-sm hover:bg-zinc-800/60">
                   <span className="min-w-0 truncate">
                     <Code course={courses.get(e.course_id ?? -1)} /> {e.sheet_title.replace(/\s*\(week [^)]*\)\s*$/i, "")} · {e.label}
                   </span>
@@ -212,7 +212,7 @@ function TestsCard({ sem }: { sem: SemesterDetail }) {
       {[...open, ...recent].map((d) => {
         const missed = d.test && progress && isMissed(d, progress.today);
         return (
-          <Link key={d.sheet_id} to={d.test ? `/s/${sem.slug}/w/${d.sheet_id}` : `/s/${sem.slug}/c/${courses.get(d.course_id)?.code}`} className="flex flex-col gap-0.5 text-sm">
+          <Link key={d.sheet_id} to={d.test ? `/s/${sem.slug}/w/${d.sheet_id}` : `/s/${sem.slug}/c/${courses.get(d.course_id)?.code}`} className="-mx-2 -my-1 flex flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-zinc-800/60">
             <span className="flex justify-between gap-3">
               <span className="min-w-0 truncate">
                 <Code course={courses.get(d.course_id)} /> {d.title}

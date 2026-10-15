@@ -332,7 +332,7 @@ function Toolbar(props: {
             const v = e.target.value;
             run((c) => (v === "p" ? c.setParagraph() : c.setHeading({ level: Number(v[1]) as 1 | 2 | 3 })));
           }}
-          className="rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          className="rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-sm hover:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
         >
           <option value="p">Normal text</option>
           <option value="h1">Heading 1</option>

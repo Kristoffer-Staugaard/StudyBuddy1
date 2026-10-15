@@ -56,13 +56,13 @@ function Dialog({ message, options, onAnswer }: { message: string; options: Opti
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={() => onAnswer(false)}>
+    <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={() => onAnswer(false)}>
       <div
         role="alertdialog"
         aria-modal="true"
         aria-label={message}
         onMouseDown={(e) => e.stopPropagation()}
-        className="w-full max-w-sm space-y-4 rounded-xl bg-white p-5 shadow-xl dark:bg-zinc-900"
+        className="animate-pop-in w-full max-w-sm space-y-4 rounded-xl bg-white p-5 shadow-xl dark:bg-zinc-900"
       >
         <p className="text-sm">{message}</p>
         <div className="flex justify-end gap-2">
@@ -73,7 +73,7 @@ function Dialog({ message, options, onAnswer }: { message: string; options: Opti
             ref={yes}
             onClick={() => onAnswer(true)}
             className={`rounded-md px-3 py-1.5 text-sm font-medium text-white ${
-              options.danger ? "bg-rose-600 hover:bg-rose-700" : "bg-zinc-900 dark:bg-white dark:text-zinc-900"
+              options.danger ? "bg-rose-600 hover:bg-rose-700" : "bg-zinc-900 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
             }`}
           >
             {options.action ?? "OK"}

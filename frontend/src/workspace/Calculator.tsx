@@ -190,7 +190,7 @@ export function Calculator() {
             title="Work it out (Enter)"
             aria-label="Work it out"
             onClick={run}
-            className="col-span-3 rounded-md bg-zinc-900 px-1 py-1 font-mono text-xs font-medium text-white dark:bg-white dark:text-zinc-900"
+            className="col-span-3 rounded-md bg-zinc-900 px-1 py-1 font-mono text-xs font-medium text-white dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
           >
             =
           </button>

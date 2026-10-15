@@ -74,7 +74,7 @@ export function ExerciseNotes(props: { exerciseId: number; exerciseLabel: string
             {exerciseLabel} is from §{n.section} → <span className="font-medium text-zinc-100">{n.topics.map((t) => t.title).join(", ")}</span>
           </span>
           {n.topics.length === 1 && (
-            <Link to={`/s/${slug}/notes/${n.topics[0].id}`} className="text-zinc-300">
+            <Link to={`/s/${slug}/notes/${n.topics[0].id}`} className="text-zinc-300 underline-offset-2 hover:text-white hover:underline">
               Open the topic ↗
             </Link>
           )}
@@ -133,7 +133,7 @@ export function ExerciseNotes(props: { exerciseId: number; exerciseLabel: string
           {n.course_has_notes
             ? `No notes cover ${exerciseLabel} yet.`
             : `No notes for ${courseCode} yet. In Claude Desktop: + → StudyBuddy → Make notes for new lectures.`}{" "}
-          <Link to={`/s/${slug}/notes?course=${courseCode}`} className="text-zinc-300">
+          <Link to={`/s/${slug}/notes?course=${courseCode}`} className="text-zinc-300 underline-offset-2 hover:text-white hover:underline">
             All {courseCode} notes →
           </Link>
         </p>
@@ -145,7 +145,7 @@ export function ExerciseNotes(props: { exerciseId: number; exerciseLabel: string
           return (
             <div key={t.id} className="flex flex-col gap-2.5">
               {n.topics.length > 1 || n.match === "week" ? (
-                <Link to={`/s/${slug}/notes/${t.id}`} className="text-sm font-semibold">
+                <Link to={`/s/${slug}/notes/${t.id}`} className="text-sm font-semibold underline-offset-2 hover:text-sky-200 hover:underline">
                   {t.title} ↗
                 </Link>
               ) : null}
@@ -153,7 +153,7 @@ export function ExerciseNotes(props: { exerciseId: number; exerciseLabel: string
               {hidden > 0 && (
                 <p className="text-xs text-rose-300">
                   {hidden} block{hidden === 1 ? "" : "s"} failed a check and {hidden === 1 ? "isn’t" : "aren’t"} shown here:{" "}
-                  <Link to={`/s/${slug}/notes/${t.id}`} className="text-rose-200 underline">
+                  <Link to={`/s/${slug}/notes/${t.id}`} className="text-rose-200 underline hover:text-rose-100">
                     see the topic
                   </Link>
                 </p>
@@ -222,7 +222,7 @@ function CompactBlock({ block: b, slug, topic, topicId }: { block: NoteBlock; sl
   return (
     <section className="flex flex-col gap-2 rounded-[10px] border border-zinc-800 bg-zinc-900 px-3.5 py-3">
       {topic && topicId !== undefined && (
-        <Link to={`/s/${slug}/notes/${topicId}${b.kind === "cheat" ? "?view=cheat" : ""}#block-${b.id}`} className="text-xs text-zinc-500">
+        <Link to={`/s/${slug}/notes/${topicId}${b.kind === "cheat" ? "?view=cheat" : ""}#block-${b.id}`} className="text-xs text-zinc-500 hover:text-zinc-300">
           {topic} ↗
         </Link>
       )}

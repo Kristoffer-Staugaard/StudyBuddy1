@@ -135,7 +135,7 @@ export function BookDialog({ exerciseId, slug, label, onClose }: { exerciseId: n
   }, [onClose]);
   return createPortal(
     <div
-      className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-zinc-950/50 p-4 sm:p-10"
+      className="animate-fade-in fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-zinc-950/50 p-4 sm:p-10"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div role="dialog" aria-label={`Exercise ${label} in the book`} className="w-full max-w-3xl space-y-2">

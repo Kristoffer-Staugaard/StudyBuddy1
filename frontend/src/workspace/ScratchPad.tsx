@@ -355,6 +355,7 @@ export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave:
                 setColor(c.value);
                 if (tool === "eraser") setTool("pen");
               }}
+              className="hover:scale-115"
               style={{
                 width: 20,
                 height: 20,

@@ -58,7 +58,7 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-zinc-950/50 sm:items-center sm:p-6"
+      className="animate-fade-in fixed inset-0 z-40 flex items-end justify-center bg-zinc-950/50 sm:items-center sm:p-6"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <form

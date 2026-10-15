@@ -37,6 +37,10 @@ function Shell() {
   const { pathname } = useLocation();
   useEffect(() => setMenuOpen(false), [pathname]); // a link in the drawer was followed
   const claude = useClaude();
+  const [opened, setOpened] = useState(false); // the panel's code loads on the first open
+  useEffect(() => {
+    if (claude.open) setOpened(true);
+  }, [claude.open]);
 
   return (
     <div className={workspace ? "flex h-dvh flex-col overflow-hidden lg:flex-row" : "min-h-screen lg:flex"}>
@@ -83,15 +87,25 @@ function Shell() {
         </div>
       </main>
 
-      {/* Claude: a column beside the page on wide screens, the whole screen on phones. */}
-      {slug && claude.open && (
+      {/* Claude: a column beside the page on wide screens, the whole screen on phones. It slides
+          in and out: on wide screens the column grows from nothing (the page makes room as it
+          comes) while the panel inside keeps its width; on phones it slides across. Once opened it
+          stays mounted, so closing can slide too; hidden (invisible) once it's out. */}
+      {slug && (
         <aside
           aria-label="Claude"
-          className="fixed inset-0 z-40 border-l border-zinc-800 lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:w-[420px] lg:shrink-0 print:hidden"
+          aria-hidden={!claude.open}
+          className={`fixed inset-0 z-40 overflow-hidden transition-[translate,width,visibility] duration-300 ease-[cubic-bezier(0.2,0,0,1)] lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:shrink-0 lg:translate-x-0 print:hidden ${
+            claude.open ? "visible translate-x-0 lg:w-[420px]" : "invisible translate-x-full lg:w-0"
+          }`}
         >
-          <Suspense fallback={<Loading />}>
-            <ClaudePanel />
-          </Suspense>
+          <div className="h-full w-full border-l border-zinc-800 lg:w-[420px]">
+            {opened && (
+              <Suspense fallback={<Loading />}>
+                <ClaudePanel />
+              </Suspense>
+            )}
+          </div>
         </aside>
       )}
     </div>
@@ -108,8 +122,8 @@ function Drawer({ slug, onClose }: { slug: string; onClose: () => void }) {
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-      <button aria-label="Close menu" tabIndex={-1} onClick={onClose} className="absolute inset-0 bg-black/60" />
-      <div className="absolute inset-y-0 left-0 w-[19rem] max-w-[85vw] overflow-y-auto border-r border-zinc-800 bg-[#0f131a]">
+      <button aria-label="Close menu" tabIndex={-1} onClick={onClose} className="animate-fade-in absolute inset-0 bg-black/60 active:transform-none" />
+      <div className="animate-slide-in-left absolute inset-y-0 left-0 w-[19rem] max-w-[85vw] overflow-y-auto border-r border-zinc-800 bg-[#0f131a]">
         <button
           ref={close}
           onClick={onClose}
