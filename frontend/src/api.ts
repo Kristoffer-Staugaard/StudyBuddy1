@@ -437,7 +437,7 @@ export class ApiError extends Error {
 // Time travel for testing: open the app with ?today=2026-10-14 to pretend it's that date.
 const todayOverride = new URLSearchParams(window.location.search).get("today");
 
-function apiUrl(path: string): string {
+export function apiUrl(path: string): string {
   const url = new URL(`/api${path}`, window.location.origin);
   if (todayOverride) url.searchParams.set("today", todayOverride);
   return url.toString();
@@ -581,6 +581,35 @@ export interface NoteSearchHit {
 
 export type NoteBlockInput = Pick<NoteBlock, "heading"> & Partial<Pick<NoteBlock, "kind" | "body_md" | "rule_md" | "section">>;
 
+// --- Ask Claude (what the Claude Desktop connector can do) ---
+
+export type AskGroup = "unstuck" | "check" | "practice" | "notes" | "more";
+
+export interface AskPrompt {
+  name: string; // what the connector calls it, e.g. "help_with_exercise"
+  title: string; // what Claude Desktop's + menu shows
+  description: string;
+  new_chat: boolean; // meant for a fresh chat (a second pair of eyes)
+  group: AskGroup;
+  changes: string; // what it changes in the app, e.g. "Only reads"
+  arguments: { name: string; required: boolean; example: string }[];
+}
+
+
+/** A saved chat from the Claude panel. */
+export interface ClaudeChatSummary {
+  id: number;
+  key: string; // where it was started, e.g. "exercise:20"
+  title: string;
+  context_label: string;
+  updated_at: string;
+  messages: number;
+}
+
+export interface ClaudeChatDetail extends ClaudeChatSummary {
+  items: { role: "user" | "assistant"; text: string; label: string | null; tools: string[]; error: string | null }[];
+}
+
 export const api = {
   semesters: () => request<SemesterSummary[]>("/semesters"),
   currentSemester: () => request<SemesterDetail>("/semesters/current"),
@@ -615,6 +644,15 @@ export const api = {
   deleteExercise: (id: number) => request<void>(`/exercises/${id}`, { method: "DELETE" }),
 
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
+  /** The StudyBuddy prompts, for the Claude panel's Prompts menu. */
+  prompts: () => request<AskPrompt[]>("/assistant/prompts"),
+  claudeStatus: () => request<{ installed: boolean; version: string | null }>("/claude/status"),
+  claudeChats: (key?: string) => request<ClaudeChatSummary[]>(`/claude/chats${key !== undefined ? `?key=${encodeURIComponent(key)}` : ""}`),
+  claudeChat: (id: number) => request<ClaudeChatDetail>(`/claude/chats/${id}`),
+  deleteClaudeChat: (id: number) => request<void>(`/claude/chats/${id}`, { method: "DELETE" }),
+  /** A prompt's message, filled in, to send to Claude. */
+  renderPrompt: (name: string, args: Record<string, string>) =>
+    request<{ text: string }>(`/assistant/prompts/${name}`, json("POST", { arguments: args })),
   courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
   topic: (id: number) => request<TopicDetail>(`/topics/${id}`),
   exerciseNotes: (exerciseId: number) => request<ExerciseNotes>(`/exercises/${exerciseId}/notes`),

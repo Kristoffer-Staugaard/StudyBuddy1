@@ -1,0 +1,134 @@
+import json
+import stat
+
+import pytest
+from fastapi.testclient import TestClient
+
+from sqlalchemy.orm import sessionmaker
+
+from studybuddy import claude_chat
+from studybuddy.config import settings
+from studybuddy.db import Base, get_session, make_engine
+from studybuddy.main import app
+from studybuddy.models import ClaudeChat
+
+# A stand-in for `claude`: writes what it was given to a file, then answers like Claude Code's
+# stream-json output (a tool call, then text).
+FAKE = """#!/usr/bin/env python3
+import json, os, sys
+prompt = sys.stdin.read()
+if "--resume" in sys.argv and sys.argv[sys.argv.index("--resume") + 1] == "gone":
+    print("No conversation found with session ID: gone", file=sys.stderr); sys.exit(1)
+open(os.environ["FAKE_LOG"], "w").write(json.dumps({"argv": sys.argv[1:], "prompt": prompt, "cwd": os.getcwd(),
+    "env": sorted(k for k in os.environ if k.startswith(("ANTHROPIC_", "CLAUDE")) and k != "CLAUDE_CONFIG_DIR")}))
+if prompt == "fail":
+    print("not logged in", file=sys.stderr); sys.exit(1)
+def out(x): print(json.dumps(x), flush=True)
+out({"type": "system", "subtype": "init", "session_id": "s-1", "mcp_servers": [{"name": "studybuddy", "status": "connected"}]})
+out({"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "text"}}})
+out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Let me look."}}})
+out({"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "mcp__studybuddy__get_sheet"}}})
+out({"type": "assistant", "message": {"content": []}})
+out({"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "text"}}})
+out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Hint: $x$"}}})
+out({"type": "result", "subtype": "success", "is_error": False, "session_id": "s-1", "result": "..."})
+"""
+
+
+@pytest.fixture
+def db(tmp_path):
+    engine = make_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    Base.metadata.create_all(engine)
+    with sessionmaker(engine, expire_on_commit=False)() as session:
+        app.dependency_overrides[get_session] = lambda: session
+        yield session
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def fake(tmp_path, monkeypatch, db):
+    path = tmp_path / "claude"
+    path.write_text(FAKE)
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    log = tmp_path / "log.json"
+    monkeypatch.setattr(settings, "claude_bin", str(path))
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-should-not-reach-claude")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    return log
+
+
+def events(r) -> list[dict]:
+    return [json.loads(line.removeprefix("data: ")) for line in r.text.split("\n\n") if line.startswith("data: ")]
+
+
+def test_chat_streams_claude_codes_answer_and_saves_it(fake, db):
+    client = TestClient(app)
+    r = client.post("/api/claude/chat", json={"message": "help", "context": "DS820 sheet 3", "key": "exercise:20", "label": "Help with 1"})
+    assert r.headers["content-type"].startswith("text/event-stream")
+    assert events(r) == [
+        {"type": "chat", "id": 1},
+        {"type": "text", "text": "Let me look."},
+        {"type": "tool", "name": "get_sheet"},
+        {"type": "text", "text": "\n\n"},
+        {"type": "text", "text": "Hint: $x$"},
+        {"type": "done"},
+    ]
+    got = json.loads(fake.read_text())
+    assert got["prompt"] == "help"
+    assert got["env"] == []  # no API key, no "inside Claude Code" markers
+    argv = got["argv"]
+    assert "--resume" not in argv  # a new chat
+    assert argv[argv.index("--tools") + 1] == ""
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__studybuddy"
+    assert "DS820 sheet 3" in argv[argv.index("--append-system-prompt") + 1]
+    assert json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"]["studybuddy"]["args"] == ["-m", "studybuddy.mcp_server"]
+    assert got["cwd"].endswith("/data/claude")
+
+    chat = client.get("/api/claude/chats/1").json()
+    assert (chat["key"], chat["title"], chat["context_label"]) == ("exercise:20", "Help with 1", "DS820 sheet 3")
+    assert chat["items"] == [
+        {"role": "user", "text": "help", "label": "Help with 1", "tools": [], "error": None},
+        {"role": "assistant", "text": "Let me look.\n\nHint: $x$", "label": None, "tools": ["get_sheet"], "error": None},
+    ]
+    assert db.get(ClaudeChat, 1).session_id == "s-1"
+
+    # The next message continues the same chat and Claude Code session.
+    events(client.post("/api/claude/chat", json={"message": "more", "chat_id": 1}))
+    argv = json.loads(fake.read_text())["argv"]
+    assert argv[argv.index("--resume") + 1] == "s-1"
+    assert [c["messages"] for c in client.get("/api/claude/chats?key=exercise:20").json()] == [4]
+    assert client.get("/api/claude/chats?key=topic:1").json() == []
+
+    assert client.delete("/api/claude/chats/1").status_code == 204
+    assert client.get("/api/claude/chats").json() == []
+
+
+def test_an_expired_session_starts_over_with_the_saved_messages(fake, db):
+    client = TestClient(app)
+    events(client.post("/api/claude/chat", json={"message": "first"}))
+    db.get(ClaudeChat, 1).session_id = "gone"  # Claude Code cleaned it up
+    db.commit()
+    assert events(client.post("/api/claude/chat", json={"message": "second", "chat_id": 1}))[-1] == {"type": "done"}
+    got = json.loads(fake.read_text())
+    assert "--resume" not in got["argv"]
+    assert "Me: first" in got["prompt"] and "You: Let me look." in got["prompt"] and got["prompt"].endswith("Now: second")
+    assert db.get(ClaudeChat, 1).session_id == "s-1"
+
+
+def test_chat_reports_claude_codes_error(fake, db):
+    assert events(TestClient(app).post("/api/claude/chat", json={"message": "fail"}))[1:] == [{"type": "error", "message": "not logged in"}]
+    assert TestClient(app).get("/api/claude/chats/1").json()["items"][1]["error"] == "not logged in"
+
+
+def test_missing_claude(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "claude_bin", str(tmp_path / "nope"))
+    client = TestClient(app)
+    assert client.get("/api/claude/status").json() == {"installed": False, "version": None}
+    assert events(client.post("/api/claude/chat", json={"message": "hi"}))[0]["type"] == "error"
+
+
+def test_tools_that_fail_to_start_are_reported():
+    out = claude_chat.translate({"type": "system", "subtype": "init", "session_id": "s", "mcp_servers": [{"name": "studybuddy", "status": "failed"}]}, {})
+    assert "didn't start (failed)" in out[0]

@@ -1,18 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation, useMatch } from "react-router";
 
+import { ClaudeIcon } from "../ask/ClaudeIcon";
+import { ClaudeProvider, useClaude } from "../ask/ClaudeProvider";
 import { UploadProvider } from "../upload/UploadProvider";
 import { ConfirmProvider } from "./Confirm";
 import { Rail, Sidebar } from "./Sidebar";
+import { Loading } from "./States";
 import { ToastProvider } from "./Toast";
+
+const ClaudePanel = lazy(() => import("../ask/ClaudePanel")); // brings the notes renderer
 
 export function Layout() {
   return (
     <ToastProvider>
       <ConfirmProvider>
         <UploadProvider>
-          <Shell />
-          <ScrollRestoration />
+          <ClaudeProvider>
+            <Shell />
+            <ScrollRestoration />
+          </ClaudeProvider>
         </UploadProvider>
       </ConfirmProvider>
     </ToastProvider>
@@ -29,6 +36,7 @@ function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const { pathname } = useLocation();
   useEffect(() => setMenuOpen(false), [pathname]); // a link in the drawer was followed
+  const claude = useClaude();
 
   return (
     <div className={workspace ? "flex h-dvh flex-col overflow-hidden lg:flex-row" : "min-h-screen lg:flex"}>
@@ -48,6 +56,15 @@ function Shell() {
         <Link to="/" className="px-2 font-semibold tracking-tight">
           StudyBuddy
         </Link>
+        {slug && (
+          <button
+            onClick={() => claude.setOpen(!claude.open)}
+            aria-expanded={claude.open}
+            className="ml-auto flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-zinc-200 hover:bg-zinc-800"
+          >
+            <ClaudeIcon /> Claude
+          </button>
+        )}
       </header>
 
       {slug && (
@@ -65,6 +82,18 @@ function Shell() {
           <Outlet />
         </div>
       </main>
+
+      {/* Claude: a column beside the page on wide screens, the whole screen on phones. */}
+      {slug && claude.open && (
+        <aside
+          aria-label="Claude"
+          className="fixed inset-0 z-40 border-l border-zinc-800 lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:w-[420px] lg:shrink-0 print:hidden"
+        >
+          <Suspense fallback={<Loading />}>
+            <ClaudePanel />
+          </Suspense>
+        </aside>
+      )}
     </div>
   );
 }

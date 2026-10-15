@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, type TopicDetail } from "../api";
+import { useClaudeContext } from "../ask/ClaudeProvider";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
@@ -27,6 +28,18 @@ export function TopicPage() {
   // A link to one block (a search result: #block-12) scrolls to it once the topic has loaded.
   const { hash } = useLocation();
   const loaded = !!topic.data;
+  const topicCourse = sem.data?.courses.find((c) => c.id === topic.data?.course_id);
+  useClaudeContext(
+    topic.data && topicCourse
+      ? {
+          key: `topic:${topic.data.id}`,
+          args: { course: topicCourse.code, topic: topic.data.title },
+          label: `${topicCourse.code} notes topic “${topic.data.title}”`,
+          detail: `topic id ${topic.data.id}`,
+          suggestions: ["Quiz me on this topic", "Explain the hardest idea here with an example", "Which sheet exercises practise this?"],
+        }
+      : null,
+  );
   useEffect(() => {
     if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "center" });
   }, [loaded, hash, cheat]);

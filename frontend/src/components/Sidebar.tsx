@@ -7,6 +7,8 @@ import type { ReactNode } from "react";
 import { Link, NavLink, useMatch } from "react-router";
 
 import { api, type Course, type CourseProgress } from "../api";
+import { ClaudeIcon } from "../ask/ClaudeIcon";
+import { useClaude } from "../ask/ClaudeProvider";
 import { InboxSection } from "../inbox/InboxSection";
 import { progressQuery } from "../progress/sheetLogic";
 import { useUpload } from "../upload/UploadProvider";
@@ -79,6 +81,7 @@ export function Sidebar({ slug }: { slug: string }) {
       </div>
 
       <div className="mt-auto flex flex-col gap-2.5 px-1.5">
+        <ClaudeButton />
         {enabled && (
           <button onClick={pickFiles} className="rounded-lg bg-zinc-100 px-3 py-2 text-sm font-medium text-zinc-950 hover:bg-white">
             Upload material
@@ -118,9 +121,23 @@ function CourseLink({ slug, course, progress: p }: { slug: string; course: Cours
   );
 }
 
+function ClaudeButton() {
+  const { open, setOpen } = useClaude();
+  return (
+    <button
+      onClick={() => setOpen(!open)}
+      aria-expanded={open}
+      className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium ${open ? "border-sky-700 bg-sky-950/50 text-sky-200" : "border-zinc-700 text-zinc-200 hover:border-zinc-500"}`}
+    >
+      <ClaudeIcon /> {open ? "Close Claude" : "Chat with Claude"}
+    </button>
+  );
+}
+
 /** The sidebar folded into a rail of icons and course codes, for the exercise view. */
 export function Rail({ slug }: { slug: string }) {
   const courses = useCourses(slug);
+  const claude = useClaude();
   const courseCode = useMatch("/s/:slug/c/:code")?.params.code;
   const cell = (active: boolean) =>
     `flex size-10 items-center justify-center rounded-lg ${active ? "bg-[#1a2230] text-white" : "text-zinc-400 hover:bg-zinc-900 hover:text-white"}`;
@@ -144,6 +161,15 @@ export function Rail({ slug }: { slug: string }) {
           {course.code.replace(/^\D+/, "")}
         </Link>
       ))}
+      <button
+        onClick={() => claude.setOpen(!claude.open)}
+        aria-label={claude.open ? "Close Claude" : "Chat with Claude"}
+        aria-expanded={claude.open}
+        title="Claude"
+        className={`mt-auto ${cell(claude.open)}`}
+      >
+        <ClaudeIcon size={18} />
+      </button>
     </nav>
   );
 }

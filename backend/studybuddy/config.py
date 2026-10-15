@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     # Daily backups (see studybuddy.backups); "" switches them off.
     backup_dir: str = Field(default_factory=_default_backup_dir)
     backup_keep: int = 30  # how many to keep (one a day, so about a month)
+    # The `claude` command (Claude Code) for the in-app Claude panel; "" finds it by itself.
+    claude_bin: str = ""
 
     @property
     def db_url(self) -> str:
