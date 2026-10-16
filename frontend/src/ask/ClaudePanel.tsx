@@ -13,40 +13,10 @@ import { useConfirm } from "../components/Confirm";
 import { notesExtensions } from "../workspace/notesMarkdown";
 import { isImage } from "../workspace/PhotosPanel";
 import { useClaude, type ChatMessage } from "./ClaudeProvider";
+import { ModelPicker } from "./ModelPicker";
 import { PromptMenu } from "./PromptMenu";
+import { doing } from "./toolLabels";
 
-// What Claude is doing, from the StudyBuddy tool it's using.
-const DOING: Record<string, string> = {
-  overview: "Looking at where you stand",
-  list_sheets: "Finding the sheets",
-  get_sheet: "Reading the sheet",
-  list_material: "Looking through the course material",
-  search_material: "Searching the course material",
-  find_in_book: "Opening the textbook",
-  read_pages: "Reading pages",
-  get_my_work: "Reading your answer",
-  update_exercise: "Updating your progress",
-  add_exercises: "Adding exercises",
-  create_practice_set: "Making a practice set",
-  add_practice_problems: "Adding practice problems",
-  revise_practice_problem: "Fixing a practice problem",
-  record_practice_check: "Recording a check",
-  sheet_topics: "Matching the sheet to topics",
-  set_watch_first: "Choosing videos",
-  find_videos: "Finding videos",
-  video_transcript: "Watching a video",
-  list_practice_sets: "Looking at your practice sets",
-  notes_overview: "Looking at your notes",
-  get_topic: "Reading a topic",
-  create_topic: "Making a topic",
-  update_topic: "Updating a topic",
-  add_notes: "Writing notes",
-  revise_note: "Fixing a note",
-  record_check: "Recording a check",
-  finish_lecture: "Finishing a lecture's notes",
-  run_python: "Running Python",
-};
-const doing = (tool: string) => DOING[tool] ?? `Using ${tool}`;
 
 const STARTERS = ["What should I work on now?", "What am I behind on?", "What's due this week?"];
 
@@ -257,7 +227,12 @@ export default function ClaudePanel() {
             </button>
           )}
         </div>
-        <p className="mt-1.5 px-1 text-[11px] text-zinc-600">Uses your Claude plan's usage, like Claude Desktop. Shift+Enter for a new line; paste or drop a photo to ask about it.</p>
+        <div className="mt-1 flex items-center gap-2 px-0.5">
+          <ModelPicker which="chat" />
+          <p className="min-w-0 flex-1 truncate text-[11px] text-zinc-600" title="Uses your Claude plan's usage, like Claude Desktop. Shift+Enter for a new line; paste or drop a photo to ask about it.">
+            Shift+Enter for a new line · paste or drop a photo
+          </p>
+        </div>
       </form>
     </div>
   );
@@ -469,7 +444,13 @@ function Answer({ m, busy }: { m: ChatMessage; busy: boolean }) {
           {m.tools.length > 0 ? `${doing(m.tools.at(-1)!)}…` : m.text ? "Writing…" : "Thinking…"}
         </p>
       )}
-      {!busy && used.length > 0 && <p className="text-[11px] text-zinc-600">Looked at: {used.map((t) => doing(t).toLowerCase()).join(" · ")}</p>}
+      {!busy && (used.length > 0 || m.model) && (
+        <p className="text-[11px] text-zinc-600">
+          {m.model && <span title="The model and effort that answered">{m.model}</span>}
+          {m.model && used.length > 0 && " · "}
+          {used.length > 0 && `looked at: ${used.map((t) => doing(t).toLowerCase()).join(" · ")}`}
+        </p>
+      )}
       {m.warning && <p className="text-[13px] text-amber-400">{m.warning}</p>}
       {m.error && <p className="rounded-lg border border-rose-900 bg-rose-950/40 px-3 py-2 text-[13px] whitespace-pre-wrap text-rose-300">{m.error}</p>}
     </div>

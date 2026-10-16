@@ -153,6 +153,49 @@ def _pdf_entry(data: bytes, name: str, folder: str) -> dict:
     }
 
 
+def pdf_bytes(db: Session, sha256: str) -> tuple[bytes, dict]:
+    """A new PDF's bytes and its entry (name, folder, facts), read from the inbox folder: the PDF
+    itself, or the one inside a zip with that fingerprint. Raises LookupError if it's gone."""
+    folder = inbox_folder()
+    for row in db.scalars(select(InboxFile)):
+        entry = next((p for p in row.pdfs if p["sha256"] == sha256), None)
+        if entry is None or folder is None:
+            continue
+        path = folder / row.name
+        if not path.is_file():
+            break
+        if not row.name.lower().endswith(".zip"):
+            data = path.read_bytes()
+            if hashlib.sha256(data).hexdigest() == sha256:
+                return data, entry
+            break
+        with zipfile.ZipFile(path) as zf:
+            data = _find_in_zip(zf, sha256, 0)
+        if data is not None:
+            return data, entry
+        break
+    raise LookupError("That PDF is no longer in the inbox folder.")
+
+
+def _find_in_zip(zf: zipfile.ZipFile, sha256: str, depth: int) -> bytes | None:
+    for info in zf.infolist():
+        base = info.filename.rsplit("/", 1)[-1]
+        if info.is_dir() or info.filename.startswith("__MACOSX/") or base.startswith("._"):
+            continue
+        try:
+            if base.lower().endswith(".zip") and depth < MAX_NESTING and info.file_size <= MAX_ZIP_BYTES:
+                with zipfile.ZipFile(io.BytesIO(zf.read(info))) as nested:
+                    if (found := _find_in_zip(nested, sha256, depth + 1)) is not None:
+                        return found
+            elif base.lower().endswith(".pdf") and info.file_size <= MAX_UPLOAD_BYTES:
+                data = zf.read(info)
+                if hashlib.sha256(data).hexdigest() == sha256:
+                    return data
+        except Exception:
+            continue
+    return None
+
+
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as f:

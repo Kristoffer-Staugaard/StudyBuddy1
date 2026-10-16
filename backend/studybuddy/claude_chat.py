@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from studybuddy import claude_settings
 from studybuddy.config import REPO_ROOT, settings
 from studybuddy.db import get_session
 from studybuddy.images import NotAnImage, normalize_photo
@@ -119,6 +120,7 @@ def command(binary: str, session_id: str | None, context: str, with_photos: bool
         "--tools", "",  # none of Claude Code's own tools (files, shell, web)
         "--allowedTools", "mcp__studybuddy",  # every StudyBuddy tool, without asking
         "--append-system-prompt", PANEL_PROMPT + (f"\n\nThe user is looking at: {context}" if context else ""),
+        *claude_settings.flags(claude_settings.load().chat),  # the model and effort chosen for the chat
     ]
     if with_photos:
         cmd += ["--input-format", "stream-json"]  # the message as JSON, so photos can go with it
@@ -173,6 +175,7 @@ class MessageOut(BaseModel):
     label: str | None
     tools: list[str]
     images: list[str]
+    model: str | None
     error: str | None
 
 
@@ -196,7 +199,8 @@ def translate(line: dict, state: dict) -> list[str]:
     kind = line.get("type")
     if kind == "system" and line.get("subtype") == "init":
         state["session"] = line.get("session_id")
-        out = []
+        state["model"] = claude_settings.label(line.get("model"), claude_settings.load().chat.effort)
+        out = [_event(type="model", model=state["model"])]
         servers = {s.get("name"): s.get("status") for s in line.get("mcp_servers", [])}
         if servers.get("studybuddy") != "connected":
             out.append(_event(type="warning", message=f"StudyBuddy's tools didn't start ({servers.get('studybuddy', 'missing')})."))
@@ -298,7 +302,7 @@ async def run_chat(body: ChatIn, db: Session) -> AsyncIterator[str]:
         if state.get("session"):
             chat.session_id = state["session"]
         error = state.get("error") or (None if state.get("done") else "Stopped.")
-        chat.messages.append(ClaudeMessage(role="assistant", text=state.get("text", ""), tools=state.get("tools", []), error=error))
+        chat.messages.append(ClaudeMessage(role="assistant", text=state.get("text", ""), tools=state.get("tools", []), model=state.get("model"), error=error))
         chat.updated_at = datetime.now(UTC)
         db.commit()
 
@@ -328,7 +332,7 @@ def get_chat(chat_id: int, db: Session = Depends(get_session)):
     c = db.get(ClaudeChat, chat_id)
     if c is None:
         raise HTTPException(404, "No such chat")
-    items = [MessageOut(role=m.role, text=m.text, label=m.label, tools=m.tools, images=m.images or [], error=m.error) for m in c.messages]
+    items = [MessageOut(role=m.role, text=m.text, label=m.label, tools=m.tools, images=m.images or [], model=m.model, error=m.error) for m in c.messages]
     return ChatDetail(**_summary(c), items=items)
 
 

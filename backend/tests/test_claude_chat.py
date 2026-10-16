@@ -24,7 +24,7 @@ open(os.environ["FAKE_LOG"], "w").write(json.dumps({"argv": sys.argv[1:], "promp
 if prompt == "fail":
     print("not logged in", file=sys.stderr); sys.exit(1)
 def out(x): print(json.dumps(x), flush=True)
-out({"type": "system", "subtype": "init", "session_id": "s-1", "mcp_servers": [{"name": "studybuddy", "status": "connected"}]})
+out({"type": "system", "subtype": "init", "session_id": "s-1", "model": "claude-opus-5-5", "mcp_servers": [{"name": "studybuddy", "status": "connected"}]})
 out({"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "text"}}})
 out({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "Let me look."}}})
 out({"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": "mcp__studybuddy__get_sheet"}}})
@@ -69,6 +69,7 @@ def test_chat_streams_claude_codes_answer_and_saves_it(fake, db):
     assert r.headers["content-type"].startswith("text/event-stream")
     assert events(r) == [
         {"type": "chat", "id": 1},
+        {"type": "model", "model": "Opus 5.5"},
         {"type": "text", "text": "Let me look."},
         {"type": "tool", "name": "get_sheet"},
         {"type": "text", "text": "\n\n"},
@@ -89,8 +90,8 @@ def test_chat_streams_claude_codes_answer_and_saves_it(fake, db):
     chat = client.get("/api/claude/chats/1").json()
     assert (chat["key"], chat["title"], chat["context_label"]) == ("exercise:20", "Help with 1", "DS820 sheet 3")
     assert chat["items"] == [
-        {"role": "user", "text": "help", "label": "Help with 1", "tools": [], "images": [], "error": None},
-        {"role": "assistant", "text": "Let me look.\n\nHint: $x$", "label": None, "tools": ["get_sheet"], "images": [], "error": None},
+        {"role": "user", "text": "help", "label": "Help with 1", "tools": [], "images": [], "model": None, "error": None},
+        {"role": "assistant", "text": "Let me look.\n\nHint: $x$", "label": None, "tools": ["get_sheet"], "images": [], "model": "Opus 5.5", "error": None},
     ]
     assert db.get(ClaudeChat, 1).session_id == "s-1"
 
@@ -122,6 +123,20 @@ def test_chat_reports_claude_codes_error(fake, db):
     assert TestClient(app).get("/api/claude/chats/1").json()["items"][1]["error"] == "not logged in"
 
 
+def test_the_chosen_model_and_effort_go_to_claude_code_and_show(fake, db):
+    client = TestClient(app)
+    assert client.get("/api/claude/settings").json() == {"chat": {"model": None, "effort": None}, "jobs": {"model": None, "effort": None}}
+    events(client.post("/api/claude/chat", json={"message": "hi"}))
+    assert "--model" not in json.loads(fake.read_text())["argv"]  # default: Claude Code decides
+
+    client.put("/api/claude/settings", json={"chat": {"model": "sonnet", "effort": "high"}, "jobs": {"model": "opus", "effort": "max"}})
+    out = events(client.post("/api/claude/chat", json={"message": "hi"}))
+    argv = json.loads(fake.read_text())["argv"]
+    assert argv[argv.index("--model") + 1] == "sonnet" and argv[argv.index("--effort") + 1] == "high"
+    assert {"type": "model", "model": "Opus 5.5 · high effort"} in out  # what Claude Code reported, with the effort asked for
+    assert client.put("/api/claude/settings", json={"chat": {"model": "gpt-5"}}).status_code == 422
+
+
 def test_missing_claude(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "claude_bin", str(tmp_path / "nope"))
     client = TestClient(app)
@@ -131,7 +146,7 @@ def test_missing_claude(tmp_path, monkeypatch):
 
 def test_tools_that_fail_to_start_are_reported():
     out = claude_chat.translate({"type": "system", "subtype": "init", "session_id": "s", "mcp_servers": [{"name": "studybuddy", "status": "failed"}]}, {})
-    assert "didn't start (failed)" in out[0]
+    assert any("didn't start (failed)" in e for e in out)
 
 
 def test_a_photo_goes_to_claude_with_the_message_and_goes_when_the_chat_does(fake, db, tmp_path):

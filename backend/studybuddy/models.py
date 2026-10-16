@@ -517,7 +517,25 @@ class ClaudeMessage(Base):
     label: Mapped[str | None] = mapped_column(String(200))  # a prompt's short name, shown instead of its text
     tools: Mapped[list] = mapped_column(JSON, default=list)  # StudyBuddy tools used for this answer
     images: Mapped[list] = mapped_column(JSON, default=list)  # photos sent with it: ids in data/chat-photos/
+    model: Mapped[str | None] = mapped_column(String(64))  # who answered, e.g. "Opus 5.5 · high effort"
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
     chat: Mapped[ClaudeChat] = relationship(back_populates="messages")
+
+
+class ClaudeJob(Base):
+    """A piece of work Claude does in the background ("split new sheets"), with every step it took:
+    the activity log. steps: [{"at": iso time, "kind": "tool" | "result" | "text", "name": tool,
+    "detail": what went in or came back}]."""
+
+    __tablename__ = "claude_job"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    status: Mapped[Literal["running", "done", "failed", "stopped"]] = mapped_column(String(16), default="running")
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    summary: Mapped[str] = mapped_column(Text, default="")  # Claude's report at the end
+    error: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    finished_at: Mapped[datetime | None]

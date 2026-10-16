@@ -6,6 +6,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 
 import { api, type Course, type InboxItem } from "../api";
 import { useToast } from "../components/Toast";
@@ -64,7 +65,15 @@ export function InboxSection({ slug }: { slug: string }) {
           ) : courseItems.length === 0 ? (
             <p className="px-2 py-1.5 text-xs text-zinc-500">Nothing new</p>
           ) : (
-            <ItemList slug={slug} items={courseItems} courses={sem?.courses ?? []} />
+            <>
+              <ItemList slug={slug} items={courseItems} courses={sem?.courses ?? []} />
+              <Link
+                to={`/s/${slug}/claude-work`}
+                className="mx-1 mt-1 mb-0.5 rounded-md border border-zinc-700 px-2 py-1 text-center text-xs text-zinc-300 hover:border-zinc-500 hover:text-white hover:no-underline"
+              >
+                Let Claude import these
+              </Link>
+            </>
           )}
           {otherItems.length > 0 && (
             <details className="group">

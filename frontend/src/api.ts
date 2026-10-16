@@ -604,6 +604,45 @@ export interface FindResult {
   chats: { id: number; title: string; updated_at: string; snippet: string }[];
 }
 
+/** Claude's work in the background, with its activity log. */
+export interface JobStep {
+  at: string;
+  kind: "stage" | "tool" | "result" | "text"; // stage: a new part of the job begins
+  name: string; // the tool, for "tool"; the stage's label, for "stage"
+  detail: string; // what went in (JSON) or came back
+}
+
+export interface ClaudeJob {
+  id: number;
+  kind: "split_sheets" | "import_inbox" | "notes" | "process";
+  title: string;
+  status: "running" | "done" | "failed" | "stopped";
+  steps: JobStep[];
+  summary: string; // Claude's report (Markdown)
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+/** How much work waits for each job. */
+export interface JobsWaiting {
+  split_sheets: number; // sheets with a PDF and no exercises
+  import_inbox: number; // new PDFs in the Inbox
+  lectures: number; // lectures without notes
+  fixes: number; // notes that failed their check
+  check: number; // notes waiting for a check
+}
+
+/** Which Claude model and effort the chat and the background jobs use (null: Claude Code decides). */
+export interface ClaudeChoice {
+  model: "opus" | "sonnet" | "haiku" | "fable" | null;
+  effort: "low" | "medium" | "high" | "xhigh" | "max" | null;
+}
+export interface ClaudeSettings {
+  chat: ClaudeChoice;
+  jobs: ClaudeChoice;
+}
+
 /** A saved chat from the Claude panel. */
 export interface ClaudeChatSummary {
   id: number;
@@ -615,7 +654,7 @@ export interface ClaudeChatSummary {
 }
 
 export interface ClaudeChatDetail extends ClaudeChatSummary {
-  items: { role: "user" | "assistant"; text: string; label: string | null; tools: string[]; images: string[]; error: string | null }[];
+  items: { role: "user" | "assistant"; text: string; label: string | null; tools: string[]; images: string[]; model: string | null; error: string | null }[];
 }
 
 /** A photo sent with a message in the Claude panel (stored as JPEG). */
@@ -665,6 +704,12 @@ export const api = {
     form.append("file", file);
     return request<{ id: string; width: number; height: number }>("/claude/photos", { method: "POST", body: form });
   },
+  jobs: () => request<ClaudeJob[]>("/jobs"),
+  jobsWaiting: () => request<JobsWaiting>("/jobs/waiting"),
+  startJob: (kind: ClaudeJob["kind"]) => request<ClaudeJob>("/jobs", json("POST", { kind })),
+  stopJob: (id: number) => request<ClaudeJob>(`/jobs/${id}/stop`, { method: "POST" }),
+  claudeSettings: () => request<ClaudeSettings>("/claude/settings"),
+  saveClaudeSettings: (s: ClaudeSettings) => request<ClaudeSettings>("/claude/settings", json("PUT", s)),
   claudeStatus: () => request<{ installed: boolean; version: string | null }>("/claude/status"),
   claudeChats: (key?: string) => request<ClaudeChatSummary[]>(`/claude/chats${key !== undefined ? `?key=${encodeURIComponent(key)}` : ""}`),
   claudeChat: (id: number) => request<ClaudeChatDetail>(`/claude/chats/${id}`),

@@ -8,6 +8,7 @@ import { ErrorPage, NotFound, RootErrorPage } from "./components/ErrorPage";
 import { Layout } from "./components/Layout";
 import { Loading } from "./components/States";
 import { CheatSheetPage } from "./pages/CheatSheetPage";
+import { ClaudeWorkPage } from "./pages/ClaudeWorkPage";
 import { CoursePage } from "./pages/CoursePage";
 import { CurrentSemesterRedirect } from "./pages/CurrentSemesterRedirect";
 import { Library } from "./pages/Library";
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
           { path: "s/:slug/notes", element: <NotesPage /> },
           { path: "s/:slug/notes/cheat-sheet", element: <CheatSheetPage /> },
           { path: "s/:slug/notes/:topicId", element: <TopicPage /> },
+          { path: "s/:slug/claude-work", element: <ClaudeWorkPage /> },
           // The viewer pulls in PDF.js (~1 MB), so load it only when a PDF is opened.
           {
             path: "s/:slug/w/:sheetId",

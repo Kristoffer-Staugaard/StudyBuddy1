@@ -15,6 +15,7 @@ export interface ChatMessage {
   label?: string; // shown instead of a long prompt's text, e.g. "Help with exercise 1.5.9ab"
   tools: string[]; // StudyBuddy tools Claude used for this answer, in order
   images?: string[]; // photos sent with a message (ids)
+  model?: string; // who answered, e.g. "Opus 5.5 · high effort"
   error?: string;
   warning?: string;
   done?: boolean;
@@ -71,6 +72,7 @@ type StreamEvent =
   | { type: "text"; text: string }
   | { type: "tool"; name: string }
   | { type: "warning"; message: string }
+  | { type: "model"; model: string }
   | { type: "done" }
   | { type: "error"; message: string };
 
@@ -125,7 +127,7 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
       const c = await api.claudeChat(id);
       showChat(
         c.id,
-        c.items.map((m) => ({ id: nextId++, role: m.role, text: m.text, label: m.label ?? undefined, tools: m.tools, images: m.images, error: m.error ?? undefined, done: true })),
+        c.items.map((m) => ({ id: nextId++, role: m.role, text: m.text, label: m.label ?? undefined, tools: m.tools, images: m.images, model: m.model ?? undefined, error: m.error ?? undefined, done: true })),
       );
       setOpen(true);
     },
@@ -167,6 +169,7 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
         else if (e.type === "text") update((m) => ({ text: m.text + e.text }));
         else if (e.type === "tool") update((m) => ({ tools: [...m.tools, e.name] }));
         else if (e.type === "warning") update(() => ({ warning: e.message }));
+        else if (e.type === "model") update(() => ({ model: e.model }));
         else if (e.type === "error") update(() => ({ error: e.message, done: true }));
         else if (e.type === "done") update(() => ({ done: true }));
       },

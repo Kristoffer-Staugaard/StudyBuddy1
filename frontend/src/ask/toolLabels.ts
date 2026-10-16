@@ -1,0 +1,36 @@
+// What Claude is doing, in words, from the StudyBuddy tool it uses: the chat panel and the
+// activity log of Claude's background work.
+
+export const DOING: Record<string, string> = {
+  overview: "Looking at where you stand",
+  list_sheets: "Finding the sheets",
+  get_sheet: "Reading the sheet",
+  list_material: "Looking through the course material",
+  search_material: "Searching the course material",
+  find_in_book: "Opening the textbook",
+  read_pages: "Reading pages",
+  get_my_work: "Reading your answer",
+  update_exercise: "Updating your progress",
+  add_exercises: "Adding exercises",
+  create_practice_set: "Making a practice set",
+  add_practice_problems: "Adding practice problems",
+  revise_practice_problem: "Fixing a practice problem",
+  record_practice_check: "Recording a check",
+  sheet_topics: "Matching the sheet to topics",
+  set_watch_first: "Choosing videos",
+  find_videos: "Finding videos",
+  video_transcript: "Watching a video",
+  list_practice_sets: "Looking at your practice sets",
+  notes_overview: "Looking at your notes",
+  get_topic: "Reading a topic",
+  create_topic: "Making a topic",
+  update_topic: "Updating a topic",
+  add_notes: "Writing notes",
+  revise_note: "Fixing a note",
+  record_check: "Recording a check",
+  finish_lecture: "Finishing a lecture's notes",
+  run_python: "Running Python",
+  unsplit_sheets: "Finding sheets to split",
+  set_sheet_textbook: "Linking the textbook",
+};
+export const doing = (tool: string) => DOING[tool] ?? `Using ${tool}`;

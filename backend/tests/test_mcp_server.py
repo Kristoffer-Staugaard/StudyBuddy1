@@ -78,7 +78,7 @@ async def test_tools_are_listed(api):
         names = {t.name for t in (await client.list_tools()).tools}
     assert names == {
         "overview", "list_sheets", "get_sheet", "list_material", "search_material",
-        "read_pages", "get_my_work", "update_exercise", "add_exercises", "find_in_book",
+        "read_pages", "get_my_work", "update_exercise", "add_exercises", "unsplit_sheets", "set_sheet_textbook", "list_inbox", "read_inbox_pdf", "import_inbox_pdf", "skip_inbox_pdf", "find_in_book",
         "create_practice_set", "add_practice_problems", "list_practice_sets", "revise_practice_problem", "record_practice_check", "sheet_topics",
         "find_videos", "video_transcript", "set_watch_first",
         "notes_overview", "get_topic", "create_topic", "update_topic", "add_notes", "revise_note",
@@ -530,3 +530,29 @@ async def test_practice_built_around_videos_and_aimed_at_sheet_exercises(api, mo
     assert graded.is_error and "graded work" in texts(graded)
     assert "Watch first: video" in sheet_text and "Follows video" in sheet_text and "at 3:20" in sheet_text and "Prepares for: 1.5.19" in sheet_text
     assert "What is this asking: Find the number." in sheet_text
+
+
+def test_inbox_tools_import_and_skip(api, tmp_path, monkeypatch):
+    """Claude adds a new PDF from the inbox folder (or leaves one out), like the Inbox's review."""
+    from studybuddy.models import InboxIgnored, Material
+
+    inbox_dir = tmp_path / "Downloads"
+    inbox_dir.mkdir()
+    monkeypatch.setattr(settings, "inbox_dir", str(inbox_dir))
+    for name, text in [("DS820 Exercise sheet 10.pdf", "DS820 Exercise Sheet 10 Section 5.1 Exercise 3"), ("letter.pdf", "Dear member")]:
+        doc = pymupdf.open()
+        doc.new_page().insert_text((72, 72), text)
+        doc.save(inbox_dir / name)
+
+    listing = mcp_server.list_inbox()
+    assert "Exercise sheet 10" in listing and "letter.pdf" in listing
+    ids = {line.split("“")[1].split("”")[0]: line.split("pdf ")[1].split(":")[0] for line in listing.splitlines() if line.startswith("- pdf ")}
+
+    assert "Exercise Sheet 10" in mcp_server.read_inbox_pdf(ids["DS820 Exercise sheet 10.pdf"])[1]
+    added = mcp_server.import_inbox_pdf(ids["DS820 Exercise sheet 10.pdf"], "DS820", WEEK1, "sheet", "Exercise sheet 10")
+    assert "Added “Exercise sheet 10” to DS820" in added and "split it with add_exercises" in added
+    assert "Left out “letter.pdf”" in mcp_server.skip_inbox_pdf(ids["letter.pdf"], "a letter, not course material")
+    with mcp_server.session_factory() as db:
+        assert db.query(Material).filter_by(title="Exercise sheet 10").one().sheet is not None
+        assert db.query(InboxIgnored).filter_by(filename="letter.pdf").count() == 1
+    assert mcp_server.list_inbox() == "The inbox is empty: nothing new in Downloads."

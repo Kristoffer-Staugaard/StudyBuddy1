@@ -9,6 +9,7 @@ It reads the same database and files as the web app (the web app doesn't need to
 except to open the links it hands out). Nothing may be printed to stdout: that's the protocol.
 """
 
+import io
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -28,8 +29,9 @@ from studybuddy import backups, book_exercises, books, inbox, notes, pages, prac
 from studybuddy import run_python as python_runner
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
-from studybuddy.models import GRADED_KINDS, Course, Exercise, Material, NoteBlock, ProblemHelp, ProblemImage, Semester, Sheet, Topic, Video
-from studybuddy.schemas import ExerciseSpecIn, ExerciseUpdate
+from studybuddy.guess import CourseRef, PdfFacts, guess_placement
+from studybuddy.models import GRADED_KINDS, Course, Exercise, InboxFile, InboxIgnored, Material, NoteBlock, ProblemHelp, ProblemImage, Semester, Sheet, Topic, Video
+from studybuddy.schemas import ExerciseSpecIn, ExerciseUpdate, SheetUpdate
 from studybuddy.weeks import pick_current, week_containing
 
 INSTRUCTIONS = """\
@@ -569,6 +571,174 @@ def update_exercise(
     with _db() as db:
         e = _http(sheets.update_exercise, exercise_id, ExerciseUpdate(status=status, confidence=confidence), db)
         return f"Exercise {e.label} on “{e.sheet.title}” is now: {_status(e.status, e.confidence)}."
+
+
+# --- Inbox: new course PDFs in Downloads ---------------------------------------------------
+
+
+def _inbox_pdf(db: Session, pdf: str) -> tuple[str, bytes, dict]:
+    """A new inbox PDF by the start of its fingerprint (as list_inbox shows it)."""
+    pdf = pdf.strip().lower()
+    if len(pdf) < 8:
+        raise ToolError("Give the PDF's id from list_inbox (at least 8 characters).")
+    def find() -> set[str]:
+        return {p["sha256"] for row in db.scalars(select(InboxFile)) for p in row.pdfs if p["sha256"].startswith(pdf)}
+
+    matches = find()
+    if not matches and inbox.scan(db) is None:  # the folder changed since list_inbox: look again
+        matches = find()
+    if len(matches) != 1:
+        raise ToolError("No such PDF in the inbox (call list_inbox again)." if not matches else "That id matches several PDFs; give more of it.")
+    sha = matches.pop()
+    try:
+        data, entry = inbox.pdf_bytes(db, sha)
+    except LookupError as e:
+        raise ToolError(str(e))
+    return sha, data, entry
+
+
+def _week_start(sem: Semester, week: str) -> date:
+    """ "W42", "42" or "2026-10-12" → the Monday of that week of the semester."""
+    w = week.strip().upper().removeprefix("W").strip()
+    weeks = sem.weeks()
+    if w.isdigit():
+        found = [x for x in weeks if x.iso_week == int(w)]
+    else:
+        try:
+            day = date.fromisoformat(week.strip())
+        except ValueError:
+            raise ToolError(f"Can't read the week '{week}': use e.g. 'W42' or a date.")
+        found = [x for x in weeks if x.start <= day < date.fromordinal(x.start.toordinal() + 7)]
+    if not found:
+        raise ToolError(f"Week '{week}' isn't in {sem.name}.")
+    return found[0].start
+
+
+@server.tool(annotations=READ_ONLY)
+def list_inbox() -> str:
+    """New course PDFs in the Downloads folder (the app's Inbox) that aren't in StudyBuddy yet, each
+    with an id, the app's own guess (course, week, kind, title) and the start of its text."""
+    with _db() as db:
+        sem = _semester(db)
+        problem = inbox.scan(db)
+        if problem:
+            raise ToolError(problem)
+        rows = inbox.items(db, sem)
+        if not rows:
+            return "The inbox is empty: nothing new in Downloads."
+        courses = [CourseRef(c.id, c.code, c.name, tuple(c.aliases)) for c in sem.courses]
+        code = {c.id: c.code for c in sem.courses}
+        weeks = sem.weeks()
+        entries = {e["sha256"]: e for r in db.scalars(select(InboxFile)) for e in r.pdfs}
+        lines = [f"Inbox ({sem.name}; this week is {_week(sem, date.today())}):"]
+        for row in rows:
+            for p in row.new:
+                entry = entries[p.sha256]
+                f = entry["facts"]
+                g = guess_placement(
+                    PdfFacts(entry["name"], f["text"], f["landscape"], f["pdf_title"], folder=entry["folder"], page_count=f["page_count"],
+                             created=date.fromisoformat(f["created"]) if f["created"] else None),
+                    courses, weeks, date.today(),
+                )
+                where = f" in {row.name}" + (f"/{entry['folder']}" if entry["folder"] else "") if row.kind == "zip" else ""
+                guess = f"guess: {code.get(g.course_id, '?')}, {_week(sem, g.week_start) if g.week_start else 'week ?'}, {g.kind}, “{g.title}”"
+                text = " ".join((f["text"] or "").split())[:300] or "(no text: scanned or handwritten)"
+                lines.append(f"- pdf {p.sha256[:12]}: “{entry['name']}”{where}, {f['page_count']} pages · {guess}\n  starts: {text}")
+        return "\n".join(lines)
+
+
+@server.tool(annotations=READ_ONLY)
+def read_inbox_pdf(pdf: str, pages_spec: str = "1-2", as_images: bool = False) -> list[str | Image]:
+    """Read pages of a new inbox PDF (id from list_inbox) before deciding where it goes. Pages
+    without text come back as images."""
+    with _db() as db:
+        _sha, data, entry = _inbox_pdf(db, pdf)
+    out: list[str | Image] = [f"“{entry['name']}”"]
+    with pymupdf.open(stream=data, filetype="pdf") as doc:
+        images = 0
+        for n in _parse_pages(pages_spec, doc.page_count)[:MAX_TEXT_PAGES]:
+            page = doc[n - 1]
+            text = page.get_text()
+            if as_images or pages.needs_image(text):
+                if images < MAX_IMAGES:
+                    zoom = 1300 / max(page.rect.width, page.rect.height)
+                    out += [f"--- Page {n} (image)", Image(data=page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom)).tobytes("jpeg", jpg_quality=78), format="jpeg")]
+                    images += 1
+            else:
+                out.append(f"--- Page {n}\n{text}")
+    return out
+
+
+@server.tool(annotations=CREATES)
+def import_inbox_pdf(
+    pdf: str,
+    course: str,
+    week: str,
+    kind: Literal["lecture", "sheet", "solution", "assignment", "past_exam", "reading", "other"],
+    title: str,
+) -> str:
+    """Add a new inbox PDF to StudyBuddy, like the Inbox's review does: course (code), week ("W42"
+    or a date: the week it's taught or discussed in), kind, and a title in the style of the course's
+    other material (see list_material). An exercise sheet or assignment becomes a trackable sheet."""
+    from studybuddy import materials
+    from studybuddy.schemas import MaterialCreate
+
+    with _db() as db:
+        sha, data, entry = _inbox_pdf(db, pdf)
+        c = _course(db, course)
+        upload_id, _size = storage.stage_upload(io.BytesIO(data))
+        m = _http(materials.create_material, MaterialCreate(
+            upload_id=upload_id, filename=entry["name"], course_id=c.id, week_start=_week_start(c.semester, week), kind=kind, title=title,
+        ), db)
+        sheet = f" It's sheet {m.sheet.id}: split it with add_exercises." if m.sheet is not None else ""
+        return f"Added “{m.title}” to {c.code}, {_week(c.semester, m.week_start)}, as {kind} (material {m.id}).{sheet}"
+
+
+@server.tool(annotations=WRITES)
+def skip_inbox_pdf(pdf: str, reason: str) -> str:
+    """Leave a new inbox PDF out of StudyBuddy for good (it stays in Downloads), like the Inbox's
+    review does. Only for files that clearly aren't course material (a letter, a receipt); when
+    unsure, leave it for the user. reason: why, in a few words."""
+    with _db() as db:
+        sha, _data, entry = _inbox_pdf(db, pdf)
+        if not db.get(InboxIgnored, sha):
+            db.add(InboxIgnored(sha256=sha, filename=entry["name"]))
+            db.commit()
+        return f"Left out “{entry['name']}” ({reason}). It's still in Downloads."
+
+
+@server.tool(annotations=READ_ONLY)
+def unsplit_sheets(course: str | None = None) -> str:
+    """Exercise sheets and hand-ins of this semester that have a PDF but aren't split into
+    exercises yet (oldest week first), with each course's textbooks to link."""
+    with _db() as db:
+        sem = _semester(db)
+        courses = [c for c in sem.courses if course is None or c.id == _course(db, course).id]
+        lines = []
+        for c in courses:
+            rows = db.scalars(
+                select(Sheet).where(Sheet.course_id == c.id, Sheet.kind.in_(("exercise", "graded")), Sheet.material_id.is_not(None))
+                .order_by(Sheet.week_start, Sheet.id)
+            ).all()
+            todo = [s for s in rows if not s.exercises]
+            if not todo:
+                continue
+            books_ = [m for m in c.materials if m.kind == "reading"]
+            lines.append(f"{c.code} {c.name}" + (f" (textbooks: {', '.join(f'material {m.id} “{m.title}”' for m in books_)})" if books_ else ""))
+            for s in todo:
+                rule = _policy(s)
+                lines.append(f"- sheet {s.id}: “{s.title}”, {_week(sem, s.week_start)}, PDF material {s.material_id}{f' [{rule}]' if rule else ''}")
+        return "\n".join(lines) if lines else "Every sheet with a PDF is split into exercises."
+
+
+@server.tool(annotations=WRITES)
+def set_sheet_textbook(sheet_id: int, material_id: int | None) -> str:
+    """Say which textbook (a reading of the same course, from unsplit_sheets or list_material)
+    a sheet's exercises come from, so the app shows each exercise cut out of the book. None:
+    the exercises are on the sheet itself. Splitting usually links the book by itself."""
+    with _db() as db:
+        s = _http(sheets.update_sheet, sheet_id, SheetUpdate(book_id=material_id), db)
+        return f"“{s.title}” " + (f"now takes its exercises from “{s.book.title}”." if s.book else "has its exercises on the sheet itself.")
 
 
 @server.tool(annotations=WRITES)
