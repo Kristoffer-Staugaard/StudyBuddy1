@@ -45,6 +45,7 @@ README = """StudyBuddy backup
 studybuddy.db   the database: courses, sheets, exercises, progress, notes, code
 answers/        photos of your answers
 problems/       screenshots in your practice problems
+chat-photos/    photos you sent to Claude in the app's chat
 
 To restore, run this in the StudyBuddy folder (with the app and Claude Desktop closed):
     make restore BACKUP=<the date, e.g. 2026-10-06>
@@ -148,7 +149,7 @@ def _write_zip(root: Path, reason: str) -> Path:
             z.writestr("README.txt", README)
             if snapshot.exists():
                 z.write(snapshot, "studybuddy.db")
-            for folder in ("answers", "problems"):  # photos of your work, screenshots in problems
+            for folder in ("answers", "problems", "chat-photos"):  # photos of your work, screenshots in problems, chat photos
                 for f in sorted((settings.data_dir / folder).rglob("*")):
                     if f.is_file():
                         z.write(f, f.relative_to(settings.data_dir).as_posix())

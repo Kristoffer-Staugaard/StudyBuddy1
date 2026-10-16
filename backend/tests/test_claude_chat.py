@@ -89,8 +89,8 @@ def test_chat_streams_claude_codes_answer_and_saves_it(fake, db):
     chat = client.get("/api/claude/chats/1").json()
     assert (chat["key"], chat["title"], chat["context_label"]) == ("exercise:20", "Help with 1", "DS820 sheet 3")
     assert chat["items"] == [
-        {"role": "user", "text": "help", "label": "Help with 1", "tools": [], "error": None},
-        {"role": "assistant", "text": "Let me look.\n\nHint: $x$", "label": None, "tools": ["get_sheet"], "error": None},
+        {"role": "user", "text": "help", "label": "Help with 1", "tools": [], "images": [], "error": None},
+        {"role": "assistant", "text": "Let me look.\n\nHint: $x$", "label": None, "tools": ["get_sheet"], "images": [], "error": None},
     ]
     assert db.get(ClaudeChat, 1).session_id == "s-1"
 
@@ -132,3 +132,35 @@ def test_missing_claude(tmp_path, monkeypatch):
 def test_tools_that_fail_to_start_are_reported():
     out = claude_chat.translate({"type": "system", "subtype": "init", "session_id": "s", "mcp_servers": [{"name": "studybuddy", "status": "failed"}]}, {})
     assert "didn't start (failed)" in out[0]
+
+
+def test_a_photo_goes_to_claude_with_the_message_and_goes_when_the_chat_does(fake, db, tmp_path):
+    import io
+
+    from PIL import Image
+
+    client = TestClient(app)
+    png = io.BytesIO()
+    Image.new("RGB", (40, 20), "white").save(png, "PNG")
+    up = client.post("/api/claude/photos", files={"file": ("work.png", png.getvalue(), "image/png")})
+    assert up.status_code == 201
+    photo = up.json()["id"]
+    assert client.get(f"/api/claude/photos/{photo}").headers["content-type"] == "image/jpeg"
+
+    events(client.post("/api/claude/chat", json={"message": "is this right?", "images": [photo]}))
+    got = json.loads(fake.read_text())
+    assert got["argv"][got["argv"].index("--input-format") + 1] == "stream-json"
+    content = json.loads(got["prompt"])["message"]["content"]
+    assert [c["type"] for c in content] == ["image", "text"]
+    assert content[0]["source"]["media_type"] == "image/jpeg" and content[1]["text"] == "is this right?"
+    assert client.get("/api/claude/chats/1").json()["items"][0]["images"] == [photo]
+
+    client.delete("/api/claude/chats/1")
+    assert client.get(f"/api/claude/photos/{photo}").status_code == 404
+
+
+def test_photos_are_checked():
+    client = TestClient(app)
+    assert client.post("/api/claude/photos", files={"file": ("x.txt", b"not an image", "text/plain")}).status_code == 400
+    assert client.get("/api/claude/photos/../../etc").status_code == 404
+    assert client.post("/api/claude/chat", json={"message": "x", "images": ["nope"]}).status_code == 422

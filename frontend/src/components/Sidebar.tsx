@@ -14,6 +14,7 @@ import { progressQuery } from "../progress/sheetLogic";
 import { useUpload } from "../upload/UploadProvider";
 import { BackupStatusLine } from "./BackupStatusLine";
 import { shortCourseName } from "./Breadcrumbs";
+import { SearchButtonIcon, SearchField, useSearch } from "./Search";
 import { SemesterSwitcher } from "./SemesterSwitcher";
 
 const icon = (d: ReactNode, size = 16) => (
@@ -54,6 +55,10 @@ export function Sidebar({ slug }: { slug: string }) {
           StudyBuddy
         </Link>
         <SemesterSwitcher compact />
+      </div>
+
+      <div className="-mb-2 px-0.5">
+        <SearchField />
       </div>
 
       <nav aria-label="Main" className="flex flex-col gap-0.5">
@@ -138,11 +143,15 @@ function ClaudeButton() {
 export function Rail({ slug }: { slug: string }) {
   const courses = useCourses(slug);
   const claude = useClaude();
+  const search = useSearch();
   const courseCode = useMatch("/s/:slug/c/:code")?.params.code;
   const cell = (active: boolean) =>
     `flex size-10 items-center justify-center rounded-lg ${active ? "bg-[#1a2230] text-white" : "text-zinc-400 hover:bg-zinc-900 hover:text-white"}`;
   return (
     <nav aria-label="Main" className="flex h-full flex-col items-center gap-1.5 py-3.5">
+      <button onClick={search.open} aria-label="Search (⌘K)" title="Search (⌘K)" className={cell(false)}>
+        <SearchButtonIcon size={18} />
+      </button>
       {PAGES.map((p) => (
         <NavLink key={p.label} to={`/s/${slug}${p.path}`} end={p.end} aria-label={p.label} title={p.label} className={({ isActive }) => cell(isActive)}>
           {icon(p.icon, 18)}

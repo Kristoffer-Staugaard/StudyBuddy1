@@ -596,6 +596,14 @@ export interface AskPrompt {
 }
 
 
+/** Search everything (the ⌘K box). Snippets mark matches **like this**. */
+export interface FindResult {
+  pages: { material_id: number; course_code: string; title: string; page: number; snippet: string }[];
+  notes: { topic_id: number; topic_title: string; course_code: string; block_id: number; kind: "concept" | "cheat"; heading: string; snippet: string }[];
+  exercises: { sheet_id: number; exercise_id: number | null; label: string; sheet_title: string; sheet_kind: SheetKind; course_code: string | null; status: string; snippet: string }[];
+  chats: { id: number; title: string; updated_at: string; snippet: string }[];
+}
+
 /** A saved chat from the Claude panel. */
 export interface ClaudeChatSummary {
   id: number;
@@ -607,8 +615,11 @@ export interface ClaudeChatSummary {
 }
 
 export interface ClaudeChatDetail extends ClaudeChatSummary {
-  items: { role: "user" | "assistant"; text: string; label: string | null; tools: string[]; error: string | null }[];
+  items: { role: "user" | "assistant"; text: string; label: string | null; tools: string[]; images: string[]; error: string | null }[];
 }
+
+/** A photo sent with a message in the Claude panel (stored as JPEG). */
+export const claudePhotoUrl = (id: string) => apiUrl(`/claude/photos/${id}`);
 
 export const api = {
   semesters: () => request<SemesterSummary[]>("/semesters"),
@@ -646,6 +657,14 @@ export const api = {
   practiceSets: () => request<PracticeSet[]>("/practice-sets"),
   /** The StudyBuddy prompts, for the Claude panel's Prompts menu. */
   prompts: () => request<AskPrompt[]>("/assistant/prompts"),
+  find: (slug: string, q: string, course?: string) =>
+    request<FindResult>(`/semesters/${slug}/find?${new URLSearchParams({ q, ...(course ? { course } : {}) })}`),
+  /** Upload a photo to send with the next message (any common format, iPhone HEIC too). */
+  uploadClaudePhoto: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ id: string; width: number; height: number }>("/claude/photos", { method: "POST", body: form });
+  },
   claudeStatus: () => request<{ installed: boolean; version: string | null }>("/claude/status"),
   claudeChats: (key?: string) => request<ClaudeChatSummary[]>(`/claude/chats${key !== undefined ? `?key=${encodeURIComponent(key)}` : ""}`),
   claudeChat: (id: number) => request<ClaudeChatDetail>(`/claude/chats/${id}`),

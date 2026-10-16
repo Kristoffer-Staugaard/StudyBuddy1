@@ -3,6 +3,7 @@ import { Link, Outlet, ScrollRestoration, useLocation, useMatch } from "react-ro
 
 import { ClaudeIcon } from "../ask/ClaudeIcon";
 import { ClaudeProvider, useClaude } from "../ask/ClaudeProvider";
+import { SearchButtonIcon, SearchProvider, useSearch } from "./Search";
 import { UploadProvider } from "../upload/UploadProvider";
 import { ConfirmProvider } from "./Confirm";
 import { Rail, Sidebar } from "./Sidebar";
@@ -17,8 +18,10 @@ export function Layout() {
       <ConfirmProvider>
         <UploadProvider>
           <ClaudeProvider>
-            <Shell />
-            <ScrollRestoration />
+            <SearchProvider>
+              <Shell />
+              <ScrollRestoration />
+            </SearchProvider>
           </ClaudeProvider>
         </UploadProvider>
       </ConfirmProvider>
@@ -37,6 +40,7 @@ function Shell() {
   const { pathname } = useLocation();
   useEffect(() => setMenuOpen(false), [pathname]); // a link in the drawer was followed
   const claude = useClaude();
+  const search = useSearch();
   const [opened, setOpened] = useState(false); // the panel's code loads on the first open
   useEffect(() => {
     if (claude.open) setOpened(true);
@@ -61,10 +65,15 @@ function Shell() {
           StudyBuddy
         </Link>
         {slug && (
+          <button onClick={search.open} aria-label="Search (⌘K)" className="ml-auto flex size-11 items-center justify-center rounded-lg text-zinc-200 hover:bg-zinc-800">
+            <SearchButtonIcon size={20} />
+          </button>
+        )}
+        {slug && (
           <button
             onClick={() => claude.setOpen(!claude.open)}
             aria-expanded={claude.open}
-            className="ml-auto flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-zinc-200 hover:bg-zinc-800"
+            className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-zinc-200 hover:bg-zinc-800"
           >
             <ClaudeIcon /> Claude
           </button>

@@ -8,9 +8,10 @@ import "katex/dist/katex.min.css";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { useNavigate } from "react-router";
 
-import { api, type ClaudeChatSummary } from "../api";
+import { api, claudePhotoUrl, type ClaudeChatSummary } from "../api";
 import { useConfirm } from "../components/Confirm";
 import { notesExtensions } from "../workspace/notesMarkdown";
+import { isImage } from "../workspace/PhotosPanel";
 import { useClaude, type ChatMessage } from "./ClaudeProvider";
 import { PromptMenu } from "./PromptMenu";
 
@@ -59,6 +60,8 @@ export default function ClaudePanel() {
   });
   const status = useQuery({ queryKey: ["claude-status"], queryFn: api.claudeStatus, staleTime: 60_000 });
   const [draft, setDraft] = useState("");
+  const photos = usePhotos();
+  const [dropping, setDropping] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const navigate = useNavigate();
@@ -83,9 +86,11 @@ export default function ClaudePanel() {
   }, [open, busy, history, setOpen]);
 
   const submit = (text = draft) => {
-    if (!text.trim() || busy) return;
-    send(text.trim());
+    const images = photos.ready;
+    if ((!text.trim() && !images.length) || busy || photos.uploading) return;
+    send(text.trim(), { images });
     setDraft("");
+    photos.clear();
   };
 
   // Links into StudyBuddy (the tools write them for the dev server's address) open in the app.
@@ -101,7 +106,25 @@ export default function ClaudePanel() {
   };
 
   return (
-    <div className="flex h-full flex-col bg-[#0f131a]">
+    <div
+      className="relative flex h-full flex-col bg-[#0f131a]"
+      onDragOver={(e) => {
+        if (![...e.dataTransfer.items].some((i) => i.kind === "file")) return;
+        e.preventDefault();
+        setDropping(true);
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDropping(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDropping(false);
+        photos.add([...e.dataTransfer.files]);
+      }}
+    >
+      {dropping && (
+        <div className="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-sky-500 bg-sky-950/60 text-sm text-sky-100">
+          Drop a photo to send it to Claude
+        </div>
+      )}
       <header className="flex shrink-0 items-center gap-2 border-b border-zinc-800 px-4 py-2.5">
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold">Claude</h2>
@@ -195,12 +218,20 @@ export default function ClaudePanel() {
           submit();
         }}
       >
+        {photos.items.length > 0 && <PhotoTray photos={photos} />}
         <div className="flex items-end gap-1 rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 focus-within:border-zinc-500">
           <PromptMenu />
+          <AttachButton onPick={photos.add} disabled={busy || photos.items.length >= MAX_PHOTOS} />
           <textarea
             ref={input}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onPaste={(e) => {
+              const files = [...e.clipboardData.files].filter(isImage);
+              if (!files.length) return;
+              e.preventDefault(); // the photo, not its file name as text
+              photos.add(files);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -208,7 +239,7 @@ export default function ClaudePanel() {
               }
             }}
             rows={Math.min(6, Math.max(1, draft.split("\n").length))}
-            placeholder={busy ? "Claude is answering…" : "Ask Claude…"}
+            placeholder={busy ? "Claude is answering…" : photos.items.length ? "Ask about the photo…" : "Ask Claude…"}
             aria-label="Message to Claude"
             className="max-h-40 min-h-[34px] flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-zinc-500"
           />
@@ -217,12 +248,16 @@ export default function ClaudePanel() {
               Stop
             </button>
           ) : (
-            <button type="submit" disabled={!draft.trim()} className="rounded-lg bg-zinc-100 px-3 py-1.5 text-sm font-medium text-zinc-950 hover:bg-white disabled:opacity-30">
+            <button
+              type="submit"
+              disabled={(!draft.trim() && !photos.ready.length) || photos.uploading}
+              className="rounded-lg bg-zinc-100 px-3 py-1.5 text-sm font-medium text-zinc-950 enabled:hover:bg-white disabled:opacity-30"
+            >
               Send
             </button>
           )}
         </div>
-        <p className="mt-1.5 px-1 text-[11px] text-zinc-600">Uses your Claude plan's usage, like Claude Desktop. Shift+Enter for a new line.</p>
+        <p className="mt-1.5 px-1 text-[11px] text-zinc-600">Uses your Claude plan's usage, like Claude Desktop. Shift+Enter for a new line; paste or drop a photo to ask about it.</p>
       </form>
     </div>
   );
@@ -299,10 +334,127 @@ function ChatRow({ chat: c, current, onOpen, onDelete }: { chat: ClaudeChatSumma
 }
 
 function UserMessage({ m }: { m: ChatMessage }) {
+  const [zoom, setZoom] = useState<string | null>(null);
   return (
-    <div className="ml-8 self-end rounded-2xl rounded-br-md bg-[#1a2230] px-3.5 py-2 text-sm whitespace-pre-wrap" title={m.label ? m.text : undefined}>
-      {m.label ?? m.text}
+    <div className="ml-8 flex flex-col items-end gap-1.5 self-end">
+      {m.images && m.images.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {m.images.map((id) => (
+            <button key={id} onClick={() => setZoom(id)} aria-label="Show the photo larger" className="press-card overflow-hidden rounded-xl border border-zinc-700">
+              <img src={claudePhotoUrl(id)} alt="Photo sent to Claude" className="max-h-40 max-w-56 object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
+      {(m.label ?? m.text) && (
+        <div className="rounded-2xl rounded-br-md bg-[#1a2230] px-3.5 py-2 text-sm whitespace-pre-wrap" title={m.label ? m.text : undefined}>
+          {m.label ?? m.text}
+        </div>
+      )}
+      {zoom && (
+        <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6" onClick={() => setZoom(null)}>
+          <img src={claudePhotoUrl(zoom)} alt="Photo sent to Claude" className="max-h-full max-w-full rounded-lg" />
+        </div>
+      )}
     </div>
+  );
+}
+
+// --- Photos to send ---------------------------------------------------------------------------
+
+const MAX_PHOTOS = 4;
+
+interface Attached {
+  key: number;
+  name: string;
+  id?: string; // once uploaded
+  error?: string;
+}
+
+let photoKey = 0;
+
+/** Photos waiting to go with the next message: each uploads as soon as it's added. */
+function usePhotos() {
+  const [items, setItems] = useState<Attached[]>([]);
+  const count = useRef(0); // how many are attached, for adding in a row before React re-renders
+  count.current = items.length;
+  const add = (files: File[]) => {
+    const room = Math.max(0, MAX_PHOTOS - count.current);
+    const added = files.filter(isImage).slice(0, room).map((f) => ({ key: ++photoKey, name: f.name, file: f }));
+    if (!added.length) return;
+    count.current += added.length;
+    setItems((current) => [...current, ...added.map(({ key, name }) => ({ key, name }))]);
+    for (const a of added) {
+      api
+        .uploadClaudePhoto(a.file)
+        .then((p) => setItems((list) => list.map((x) => (x.key === a.key ? { ...x, id: p.id } : x))))
+        .catch((e: unknown) => setItems((list) => list.map((x) => (x.key === a.key ? { ...x, error: e instanceof Error ? e.message : String(e) } : x))));
+    }
+  };
+  return {
+    items,
+    add,
+    remove: (key: number) => setItems((list) => list.filter((x) => x.key !== key)),
+    clear: () => setItems([]),
+    ready: items.flatMap((x) => (x.id ? [x.id] : [])),
+    uploading: items.some((x) => !x.id && !x.error),
+  };
+}
+
+function PhotoTray({ photos }: { photos: ReturnType<typeof usePhotos> }) {
+  return (
+    <div className="mb-2 flex flex-wrap gap-2">
+      {photos.items.map((p) => (
+        <div key={p.key} className="animate-pop-up relative size-16 overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900" title={p.error ?? p.name}>
+          {p.id ? (
+            <img src={claudePhotoUrl(p.id)} alt={p.name} className="size-full object-cover" />
+          ) : p.error ? (
+            <span className="flex size-full items-center justify-center p-1 text-center text-[10px] leading-tight text-rose-300">Couldn't add</span>
+          ) : (
+            <span className="flex size-full animate-pulse items-center justify-center bg-zinc-800 text-[10px] text-zinc-400">Adding…</span>
+          )}
+          <button
+            type="button"
+            onClick={() => photos.remove(p.key)}
+            aria-label={`Remove ${p.name}`}
+            className="absolute top-0.5 right-0.5 flex size-5 items-center justify-center rounded-full bg-black/70 text-xs text-white hover:bg-black"
+          >
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AttachButton({ onPick, disabled }: { onPick: (files: File[]) => void; disabled: boolean }) {
+  const picker = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => picker.current?.click()}
+        disabled={disabled}
+        aria-label="Add a photo"
+        title="Add a photo (or paste / drop one)"
+        className="self-end rounded-lg px-2 py-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-white disabled:opacity-30"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 12.5l-8.6 8.6a5.5 5.5 0 01-7.8-7.8l8.6-8.6a3.7 3.7 0 015.2 5.2l-8.6 8.6a1.8 1.8 0 01-2.6-2.6l7.9-7.9" />
+        </svg>
+      </button>
+      <input
+        ref={picker}
+        type="file"
+        accept="image/*,.heic,.heif"
+        multiple
+        hidden
+        onChange={(e) => {
+          onPick([...(e.target.files ?? [])]);
+          e.target.value = ""; // the same file can be picked again
+        }}
+      />
+    </>
   );
 }
 

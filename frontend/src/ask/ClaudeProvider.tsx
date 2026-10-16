@@ -14,6 +14,7 @@ export interface ChatMessage {
   text: string; // what Claude gets (user) or has written so far (assistant)
   label?: string; // shown instead of a long prompt's text, e.g. "Help with exercise 1.5.9ab"
   tools: string[]; // StudyBuddy tools Claude used for this answer, in order
+  images?: string[]; // photos sent with a message (ids)
   error?: string;
   warning?: string;
   done?: boolean;
@@ -30,6 +31,7 @@ export interface ScreenContext {
 interface SendOptions {
   label?: string;
   newChat?: boolean; // checks want fresh eyes
+  images?: string[]; // uploaded photos to send with it
 }
 
 interface Claude {
@@ -123,7 +125,7 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
       const c = await api.claudeChat(id);
       showChat(
         c.id,
-        c.items.map((m) => ({ id: nextId++, role: m.role, text: m.text, label: m.label ?? undefined, tools: m.tools, error: m.error ?? undefined, done: true })),
+        c.items.map((m) => ({ id: nextId++, role: m.role, text: m.text, label: m.label ?? undefined, tools: m.tools, images: m.images, error: m.error ?? undefined, done: true })),
       );
       setOpen(true);
     },
@@ -131,13 +133,14 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
   );
 
   const send = useCallback((text: string, options: SendOptions = {}) => {
-    if (abort.current || !text.trim()) return; // one answer at a time
+    const images = options.images ?? [];
+    if (abort.current || (!text.trim() && !images.length)) return; // one answer at a time
     if (options.newChat) showChat(null, []);
     setOpen(true);
     const answerId = nextId + 1;
     setMessages((ms) => [
       ...ms,
-      { id: nextId++, role: "user", text, label: options.label, tools: [] },
+      { id: nextId++, role: "user", text, label: options.label, tools: [], images },
       { id: nextId++, role: "assistant", text: "", tools: [] },
     ]);
     const update = (change: (m: ChatMessage) => Partial<ChatMessage>) =>
@@ -154,6 +157,7 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
         context: s ? [s.label, s.detail].filter(Boolean).join(" · ") : "",
         key: s?.key ?? "",
         label: options.label,
+        images,
       },
       (e) => {
         if (e.type === "chat") {

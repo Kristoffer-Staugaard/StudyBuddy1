@@ -8,26 +8,36 @@ and the tutor rules come with them (the MCP server's instructions), hints-only a
 Each message is one `claude -p` run; `--resume` with the session id from the first answer continues
 the same chat. Chats are saved (claude_chat, claude_message) so the panel can reopen them; if Claude
 Code has cleaned up an old session, the saved messages start a new one.
+
+Photos (handwritten work, a screenshot) can go with a message: uploaded first (normalised to JPEG
+like answer photos, kept in data/chat-photos/ and in the backups), then sent to Claude Code as
+images (--input-format stream-json).
 """
 
 import asyncio
+import base64
 import json
 import os
+import re
 import shutil
 import sys
+import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, field_validator
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from studybuddy.config import REPO_ROOT, settings
 from studybuddy.db import get_session
+from studybuddy.images import NotAnImage, normalize_photo
 from studybuddy.models import ClaudeChat, ClaudeMessage
 
 router = APIRouter()
@@ -71,7 +81,37 @@ def _mcp_config() -> str:
     return json.dumps({"mcpServers": {"studybuddy": server}})
 
 
-def command(binary: str, session_id: str | None, context: str) -> list[str]:
+PHOTO_ID = r"^[0-9a-f]{32}$"
+MAX_PHOTOS = 4
+
+
+def photos_dir() -> Path:
+    return settings.data_dir / "chat-photos"
+
+
+def photo_path(photo_id: str) -> Path:
+    if not re.fullmatch(PHOTO_ID, photo_id):
+        raise HTTPException(404, "No such photo")
+    return photos_dir() / f"{photo_id}.jpg"
+
+
+def collect_orphan_photos(db: Session) -> int:
+    """Run at startup: remove chat photos no message refers to (uploaded but never sent, or their
+    chat was deleted), once they're a day old."""
+    folder = photos_dir()
+    if not folder.is_dir():
+        return 0
+    used = {i for images in db.scalars(select(ClaudeMessage.images)) for i in images or []}
+    cutoff = datetime.now().timestamp() - 24 * 3600
+    removed = 0
+    for f in folder.glob("*.jpg"):
+        if f.stem not in used and f.stat().st_mtime < cutoff:
+            f.unlink(missing_ok=True)
+            removed += 1
+    return removed
+
+
+def command(binary: str, session_id: str | None, context: str, with_photos: bool = False) -> list[str]:
     cmd = [
         binary, "-p",
         "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -80,13 +120,28 @@ def command(binary: str, session_id: str | None, context: str) -> list[str]:
         "--allowedTools", "mcp__studybuddy",  # every StudyBuddy tool, without asking
         "--append-system-prompt", PANEL_PROMPT + (f"\n\nThe user is looking at: {context}" if context else ""),
     ]
+    if with_photos:
+        cmd += ["--input-format", "stream-json"]  # the message as JSON, so photos can go with it
     if session_id:
         cmd += ["--resume", session_id]
     return cmd
 
 
+def stdin_message(text: str, photo_ids: list[str]) -> bytes:
+    """What Claude Code reads: plain text, or (with photos) one stream-json user message."""
+    if not photo_ids:
+        return text.encode()
+    content: list[dict] = [
+        {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(photo_path(i).read_bytes()).decode()}}
+        for i in photo_ids
+    ]
+    content.append({"type": "text", "text": text or "(see the photo)"})
+    return (json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n").encode()
+
+
 class ChatIn(BaseModel):
     message: str
+    images: list[Annotated[str, Field(pattern=PHOTO_ID)]] = Field(default=[], max_length=MAX_PHOTOS)  # uploaded photos' ids
     chat_id: int | None = None  # continue this saved chat; none: start a new one
     context: str = ""  # what's on screen, e.g. "DS820 Exercise sheet 3, exercise 1.5.9ab · sheet id 16"
     key: str = ""  # where a new chat belongs, e.g. "exercise:20"
@@ -117,7 +172,14 @@ class MessageOut(BaseModel):
     text: str
     label: str | None
     tools: list[str]
+    images: list[str]
     error: str | None
+
+
+class PhotoOut(BaseModel):
+    id: str
+    width: int
+    height: int
 
 
 class ChatDetail(ChatSummary):
@@ -163,18 +225,18 @@ def translate(line: dict, state: dict) -> list[str]:
     return []
 
 
-async def _claude(binary: str, message: str, session_id: str | None, context: str, state: dict) -> AsyncIterator[str]:
+async def _claude(binary: str, message: str, session_id: str | None, context: str, state: dict, photos: list[str] | None = None) -> AsyncIterator[str]:
     """Run one `claude -p` and yield the panel's events."""
     workdir = settings.data_dir / "claude"  # an empty folder: no project files or notes for Claude to pick up
     workdir.mkdir(parents=True, exist_ok=True)
     proc = await asyncio.create_subprocess_exec(
-        *command(binary, session_id, context),
+        *command(binary, session_id, context, with_photos=bool(photos)),
         cwd=workdir, env=_env(),
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         limit=16 * 1024 * 1024,  # tool results with page images make long lines
     )
     assert proc.stdin and proc.stdout and proc.stderr
-    proc.stdin.write(message.encode())
+    proc.stdin.write(stdin_message(message, photos or []))
     await proc.stdin.drain()
     proc.stdin.close()
     try:
@@ -201,7 +263,7 @@ async def _claude(binary: str, message: str, session_id: str | None, context: st
 
 def _transcript(chat: ClaudeChat) -> str:
     """The saved chat as text, for a fresh session when Claude Code's own copy is gone."""
-    lines = [f"{'Me' if m.role == 'user' else 'You'}: {m.text}" for m in chat.messages[:-1] if m.text]
+    lines = [f"{'Me' if m.role == 'user' else 'You'}: {m.text}{' [with a photo]' if m.images else ''}" for m in chat.messages[:-1] if m.text or m.images]
     return "Our chat so far (your earlier session has expired):\n\n" + "\n\n".join(lines) + "\n\nNow: "
 
 
@@ -212,21 +274,22 @@ async def run_chat(body: ChatIn, db: Session) -> AsyncIterator[str]:
         return
     chat = db.get(ClaudeChat, body.chat_id) if body.chat_id else None
     if chat is None:
-        title = (body.label or " ".join(body.message.split()))[:80]
+        title = (body.label or " ".join(body.message.split()) or "Photo")[:80]
         chat = ClaudeChat(key=body.key[:64], title=title, context_label=body.context[:300])
         db.add(chat)
-    chat.messages.append(ClaudeMessage(role="user", text=body.message, label=body.label))
+    photos = [i for i in body.images if photo_path(i).exists()]
+    chat.messages.append(ClaudeMessage(role="user", text=body.message, label=body.label, images=photos))
     chat.updated_at = datetime.now(UTC)
     db.commit()
     yield _event(type="chat", id=chat.id)
 
     state: dict = {}
     try:
-        async for event in _claude(binary, body.message, chat.session_id, body.context, state):
+        async for event in _claude(binary, body.message, chat.session_id, body.context, state, photos):
             yield event
         if state.get("resume_failed"):
             state = {}
-            async for event in _claude(binary, _transcript(chat) + body.message, None, body.context, state):
+            async for event in _claude(binary, _transcript(chat) + body.message, None, body.context, state, photos):
                 yield event
         if state.get("done") and not state.get("error"):
             yield _event(type="done")
@@ -265,7 +328,7 @@ def get_chat(chat_id: int, db: Session = Depends(get_session)):
     c = db.get(ClaudeChat, chat_id)
     if c is None:
         raise HTTPException(404, "No such chat")
-    items = [MessageOut(role=m.role, text=m.text, label=m.label, tools=m.tools, error=m.error) for m in c.messages]
+    items = [MessageOut(role=m.role, text=m.text, label=m.label, tools=m.tools, images=m.images or [], error=m.error) for m in c.messages]
     return ChatDetail(**_summary(c), items=items)
 
 
@@ -273,8 +336,32 @@ def get_chat(chat_id: int, db: Session = Depends(get_session)):
 def delete_chat(chat_id: int, db: Session = Depends(get_session)):
     c = db.get(ClaudeChat, chat_id)
     if c is not None:
+        photos = [i for m in c.messages for i in m.images or []]
         db.delete(c)
         db.commit()
+        for i in photos:
+            photo_path(i).unlink(missing_ok=True)
+
+
+@router.post("/claude/photos", response_model=PhotoOut, status_code=201)
+def add_photo(file: Annotated[UploadFile, File()]):
+    """A photo to send with the next message (any common format, iPhone HEIC too; stored as JPEG)."""
+    try:
+        jpeg, width, height = normalize_photo(file.file)
+    except NotAnImage as e:
+        raise HTTPException(400, str(e))
+    photo_id = uuid.uuid4().hex
+    photos_dir().mkdir(parents=True, exist_ok=True)
+    photo_path(photo_id).write_bytes(jpeg)
+    return PhotoOut(id=photo_id, width=width, height=height)
+
+
+@router.get("/claude/photos/{photo_id}")
+def get_photo(photo_id: str):
+    path = photo_path(photo_id)
+    if not path.exists():
+        raise HTTPException(404, "No such photo")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 @router.get("/claude/status", response_model=ClaudeStatus)

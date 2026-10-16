@@ -516,6 +516,7 @@ class ClaudeMessage(Base):
     text: Mapped[str] = mapped_column(Text, default="")
     label: Mapped[str | None] = mapped_column(String(200))  # a prompt's short name, shown instead of its text
     tools: Mapped[list] = mapped_column(JSON, default=list)  # StudyBuddy tools used for this answer
+    images: Mapped[list] = mapped_column(JSON, default=list)  # photos sent with it: ids in data/chat-photos/
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
