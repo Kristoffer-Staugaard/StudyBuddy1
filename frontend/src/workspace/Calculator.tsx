@@ -1,6 +1,7 @@
-// A calculator that floats over the corner of the workspace: type a line, press Enter. Buttons
-// write the functions that are awkward to type into the line, where the cursor is. It stays
-// open, with its history, while you switch tab or exercise. Nothing is saved; a reload clears it.
+// A calculator that floats over the workspace: type a line, press Enter. Buttons write the
+// functions that are awkward to type into the line, where the cursor is. It stays open, with its
+// history, while you switch tab or exercise; a reload clears the history. Drag it by its title
+// bar to anywhere in the window (remembered); double-click the title bar to put it back in the corner.
 
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
@@ -10,10 +11,15 @@ interface Line {
   input: string;
   value: Value;
 }
+interface Point {
+  x: number;
+  y: number;
+}
 interface State {
   open: boolean;
   lines: Line[];
   draft: string;
+  at: Point | null; // its top-left corner once dragged; null: the bottom-right corner
 }
 
 // [label, what it writes, description]. A name ending in "(" is a function: it wraps what's
@@ -29,7 +35,36 @@ const PAD_BUTTON =
   "rounded-md border border-zinc-200 px-1 py-1 font-mono text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
 
 // Kept outside React: the answer area is rebuilt for every exercise, the calculator shouldn't be.
-let state: State = { open: false, lines: [], draft: "" };
+// Where it was dragged to survives a reload (this browser only; storage may be unavailable).
+const AT_KEY = "calculator-at";
+function savedAt(): Point | null {
+  try {
+    const at = JSON.parse(localStorage.getItem(AT_KEY) ?? "null") as Point | null;
+    return at && Number.isFinite(at.x) && Number.isFinite(at.y) ? at : null;
+  } catch {
+    return null;
+  }
+}
+function saveAt(at: Point | null) {
+  try {
+    if (at) localStorage.setItem(AT_KEY, JSON.stringify(at));
+    else localStorage.removeItem(AT_KEY);
+  } catch {
+    // not remembered, that's all
+  }
+}
+
+/** Keep the whole panel inside the window, with a small margin. */
+function clamp(at: Point, panel: HTMLElement): Point {
+  const margin = 8;
+  const { width, height } = panel.getBoundingClientRect();
+  return {
+    x: Math.round(Math.min(Math.max(at.x, margin), Math.max(margin, window.innerWidth - width - margin))),
+    y: Math.round(Math.min(Math.max(at.y, margin), Math.max(margin, window.innerHeight - height - margin))),
+  };
+}
+
+let state: State = { open: false, lines: [], draft: "", at: savedAt() };
 const listeners = new Set<() => void>();
 const set = (patch: Partial<State>) => {
   state = { ...state, ...patch };
@@ -57,7 +92,10 @@ export function CalculatorButton() {
 }
 
 export function Calculator() {
-  const { open, lines, draft } = useCalculator();
+  const { open, lines, draft, at } = useCalculator();
+  const panel = useRef<HTMLElement>(null);
+  const drag = useRef<{ dx: number; dy: number } | null>(null); // the pointer's offset from the corner
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recall, setRecall] = useState(0); // how many lines back ↑ has gone
   const input = useRef<HTMLInputElement>(null);
@@ -70,6 +108,18 @@ export function Calculator() {
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight });
   }, [lines.length, open]);
+
+  // Still fully in the window when it grows (more history) or the window shrinks.
+  useLayoutEffect(() => {
+    if (!open || !at || !panel.current) return;
+    const fit = () => {
+      const next = clamp(state.at ?? at, panel.current!);
+      if (state.at && (next.x !== state.at.x || next.y !== state.at.y)) set({ at: next });
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [open, at, lines.length]);
 
   useLayoutEffect(() => {
     if (caret.current === null) return;
@@ -123,14 +173,57 @@ export function Calculator() {
     setError(null);
   };
 
+  // Dragging by the title bar (not its buttons).
+  const startDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button") || !panel.current) return;
+    const box = panel.current.getBoundingClientRect();
+    drag.current = { dx: e.clientX - box.left, dy: e.clientY - box.top };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragging(true);
+    e.preventDefault(); // no text selection while dragging
+  };
+  const moveDrag = (e: React.PointerEvent<HTMLElement>) => {
+    if (!drag.current || !panel.current) return;
+    set({ at: clamp({ x: e.clientX - drag.current.dx, y: e.clientY - drag.current.dy }, panel.current) });
+  };
+  const endDrag = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    setDragging(false);
+    saveAt(state.at);
+    input.current?.focus({ preventScroll: true });
+  };
+  const home = () => {
+    set({ at: null });
+    saveAt(null);
+  };
+
   return (
     <section
+      ref={panel}
       aria-label="Calculator"
-      className="fixed z-40 flex flex-col rounded-lg border border-zinc-200 bg-white shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
-      style={{ right: "1.5rem", bottom: "3.5rem", width: "20rem", maxHeight: "60vh" }}
+      className={`fixed z-40 flex flex-col rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${
+        dragging ? "shadow-2xl ring-1 ring-sky-500/40" : "shadow-xl"
+      }`}
+      style={{ ...(at ? { left: at.x, top: at.y } : { right: "1.5rem", bottom: "3.5rem" }), width: "20rem", maxHeight: "60vh" }}
     >
-      <header className="flex items-center justify-between gap-2 border-b border-zinc-200 px-3 py-2 dark:border-zinc-800">
-        <h2 className="text-sm font-medium">Calculator</h2>
+      <header
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onDoubleClick={(e) => !(e.target as HTMLElement).closest("button") && home()}
+        title="Drag to move · double-click to put it back in the corner"
+        className={`flex touch-none items-center justify-between gap-2 border-b border-zinc-200 px-3 py-2 select-none dark:border-zinc-800 ${
+          dragging ? "cursor-grabbing" : "cursor-grab"
+        }`}
+      >
+        <h2 className="flex items-center gap-1.5 text-sm font-medium">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" className="text-zinc-500">
+            {[2, 6, 10].flatMap((y) => [4, 8].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.1" fill="currentColor" />))}
+          </svg>
+          Calculator
+        </h2>
         <span className="flex gap-1 text-xs">
           {lines.length > 0 && (
             <button onClick={() => set({ lines: [] })} className="rounded-md px-2 py-1 text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
