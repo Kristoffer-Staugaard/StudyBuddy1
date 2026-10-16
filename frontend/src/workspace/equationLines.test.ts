@@ -1,7 +1,7 @@
 import katex from "katex";
 import { describe, expect, test } from "vitest";
 
-import { alignLine, fromLatex, toLatex } from "./equationLines";
+import { alignLine, fillEmptyCells, fromLatex, toLatex } from "./equationLines";
 
 describe("alignLine", () => {
   test("lines up at the first relation outside brackets", () => {
@@ -46,5 +46,29 @@ describe("lines <-> equation", () => {
   test("KaTeX displays the result", () => {
     const html = katex.renderToString(toLatex(derivation), { displayMode: true, throwOnError: true });
     expect(html).toContain("katex-display");
+  });
+});
+
+describe("fillEmptyCells", () => {
+  const P = " \\placeholder{} ";
+
+  test("an empty cell gets a box, filled cells stay as they are", () => {
+    expect(fillEmptyCells("\\begin{bmatrix}1 &  & 2\\\\ 3 &  & 4\\end{bmatrix}")).toBe(`\\begin{bmatrix}1 &${P}& 2\\\\ 3 &${P}& 4\\end{bmatrix}`);
+    expect(fillEmptyCells("\\begin{pmatrix}a & b\\end{pmatrix}")).toBe("\\begin{pmatrix}a & b\\end{pmatrix}");
+  });
+
+  test("an empty cell at the start or end of a row", () => {
+    expect(fillEmptyCells("\\begin{vmatrix} & 1\\\\2 & \\end{vmatrix}")).toBe(`\\begin{vmatrix}${P}& 1\\\\2 &${P}\\end{vmatrix}`);
+  });
+
+  test("& and \\\\ inside braces or a nested matrix don't split cells", () => {
+    expect(fillEmptyCells("\\begin{bmatrix}\\text{a\\&b} & \\end{bmatrix}")).toBe(`\\begin{bmatrix}\\text{a\\&b} &${P}\\end{bmatrix}`);
+    expect(fillEmptyCells("\\begin{bmatrix}\\begin{bmatrix}1 & \\end{bmatrix} & \\end{bmatrix}")).toBe(
+      `\\begin{bmatrix}\\begin{bmatrix}1 &${P}\\end{bmatrix} &${P}\\end{bmatrix}`,
+    );
+  });
+
+  test("outside matrices nothing changes", () => {
+    expect(fillEmptyCells("x^2 + \\frac{1}{2}")).toBe("x^2 + \\frac{1}{2}");
   });
 });

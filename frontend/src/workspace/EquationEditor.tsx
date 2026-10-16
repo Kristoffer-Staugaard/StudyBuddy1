@@ -10,7 +10,7 @@ import type { MathfieldElement, Selector } from "mathlive";
 import { useEffect, useRef, useState } from "react";
 
 import { useConfirm } from "../components/Confirm";
-import { fromLatex, toLatex } from "./equationLines";
+import { fillEmptyCells, fromLatex, toLatex } from "./equationLines";
 import type { EquationKind } from "./notesMarkdown";
 
 // [label, LaTeX to insert, description]. In the LaTeX, #0 is the selection (or an empty box)
@@ -121,6 +121,26 @@ interface Props {
   onSave: (latex: string, kind: EquationKind) => void;
   onDelete?: () => void;
   onCancel: () => void;
+}
+
+// Marks the cursor while the matrix is rewritten; a character no one types.
+const CURSOR = "\\text{⁂}";
+
+/** Give a matrix's empty cells a box to type into, keeping the cursor where it was (in a new
+ * column's cell after "+ column", which then has its box selected, ready to type over). */
+function giveEmptyCellsBoxes(mf: MathfieldElement) {
+  const boxCount = (latex: string) => latex.split("\\placeholder{}").length - 1;
+  mf.insert(CURSOR, { format: "latex" });
+  const marked = fillEmptyCells(mf.value);
+  // The cursor's cell has nothing else in it if, without the mark, it would get a box too.
+  const alone = boxCount(fillEmptyCells(mf.value.replace(CURSOR, ""))) > boxCount(marked);
+  const at = marked.indexOf(CURSOR);
+  const before = marked.slice(0, at);
+  mf.value = before + "\\placeholder{}" + marked.slice(at + CURSOR.length);
+  mf.position = 0;
+  const boxes = before.split("\\placeholder{}").length; // the boxes up to and including the cursor's
+  for (let i = 0; i < boxes; i++) mf.executeCommand("moveToNextPlaceholder");
+  if (!alone) mf.executeCommand("deleteBackward"); // a box in a cell that has more in it: only the cursor
 }
 
 type Mathfield = typeof MathfieldElement;
@@ -261,9 +281,11 @@ export function EquationEditor({ initial, isNew, onSave, onDelete, onCancel }: P
   };
   const command = (name: Selector) => {
     const mf = target();
-    mf?.executeCommand(name);
-    mf?.focus();
-    if (mf) setLine(lineId(mf), mf.value);
+    if (!mf) return;
+    mf.executeCommand(name);
+    if (fillEmptyCells(mf.value) !== mf.value) giveEmptyCellsBoxes(mf);
+    mf.focus();
+    setLine(lineId(mf), mf.value);
   };
 
   const latex = toLatex(lines.map((l) => l.latex));
