@@ -150,6 +150,7 @@ Browser (React + Vite)                 Local backend (FastAPI)                  
 ```
 
 - Dev: Vite on :5173 proxies `/api` to FastAPI on :8000. "Prod": FastAPI serves the built frontend on :8000 (one process).
+- Always on: a LaunchAgent (`local.studybuddy.server`, scripts/service.py) runs scripts/serve.sh, the "prod" setup on :8765, at login and again whenever it stops (KeepAlive). Same database as dev. The tutor's links point here.
 - Back up by copying `data/` (Time Machine covers it). `data/` and `samples/` are git-ignored — course material stays private.
 
 | Layer | Choice | Why |

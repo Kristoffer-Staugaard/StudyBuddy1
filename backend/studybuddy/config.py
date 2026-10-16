@@ -23,8 +23,9 @@ class Settings(BaseSettings):
     data_dir: Path = REPO_ROOT / "data"
     frontend_dist: Path = REPO_ROOT / "frontend" / "dist"
     # Where the web app runs, for links the MCP tutor puts in its answers.
-    # `make dev` serves it on :5173; `make start` on :8000.
-    app_url: str = "http://localhost:5173"
+    # The always-on background app (make app-install) is on :8765, so links work whenever you
+    # click them; `make dev` also serves it on :5173 and `make start` on :8000.
+    app_url: str = "http://localhost:8765"
     # The Inbox shows new course PDFs and zips from this folder ("" switches it off).
     inbox_dir: str = str(Path.home() / "Downloads")
     inbox_days: int = 30  # only files modified this recently
