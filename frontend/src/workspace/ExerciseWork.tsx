@@ -134,7 +134,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
 
   return (
     <div onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()} onDrop={onDrop} className="flex flex-1 flex-col gap-3">
-      <div className="flex items-center justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800">
+      <div className="flex items-center justify-between gap-3 border-b border-zinc-800">
         <div role="tablist" className="flex gap-1">
           {tabs.map((t) => (
             <button
@@ -144,8 +144,8 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
               onClick={() => choose(t.id)}
               className={`-mb-px border-b-2 px-3 py-2 text-sm ${
                 tab === t.id
-                  ? "border-zinc-900 font-medium text-zinc-900 dark:border-white dark:text-white"
-                  : "border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+                  ? "font-medium border-white text-white"
+                  : "border-transparent text-zinc-500 hover:text-white"
               }`}
             >
               {t.label}
@@ -194,7 +194,7 @@ export function ExerciseWork({ exercise, course, sheetId, slug, py, r }: Props) 
 function SaveIndicator({ state }: { state: SaveState }) {
   const text = { idle: "", saving: "Saving…", saved: "Saved", error: "Not saved, will retry" }[state];
   return (
-    <span className={`text-xs ${state === "error" ? "text-rose-600 dark:text-rose-400" : "text-zinc-400"}`} aria-live="polite">
+    <span className={`text-xs ${state === "error" ? "text-rose-400" : "text-zinc-400"}`} aria-live="polite">
       {text}
     </span>
   );

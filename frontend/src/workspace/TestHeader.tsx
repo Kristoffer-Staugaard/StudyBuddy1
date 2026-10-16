@@ -61,17 +61,17 @@ export function TestHeader({ test, course, slug, today }: { test: Sheet; course:
               {done && formatScore(test) && ` · score ${formatScore(test)}`}
             </p>
             {test.due_at && (
-              <p className={`text-sm ${done ? "text-zinc-500" : missed ? "font-medium text-rose-600 dark:text-rose-400" : "text-zinc-700 dark:text-zinc-300"}`}>
+              <p className={`text-sm ${done ? "text-zinc-500" : missed ? "font-medium text-rose-400" : "text-zinc-300"}`}>
                 {missed ? "Missed the deadline: " : "Deadline: "}
                 {formatDue(test.due_at, today)}
               </p>
             )}
           </div>
           <div className="flex gap-1 text-sm">
-            <button onClick={() => setEditing(true)} className="rounded-md px-2 py-1 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800">
+            <button onClick={() => setEditing(true)} className="rounded-md px-2 py-1 text-zinc-300 hover:bg-zinc-800">
               Edit
             </button>
-            <button onClick={() => void remove()} className="rounded-md px-2 py-1 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950">
+            <button onClick={() => void remove()} className="rounded-md px-2 py-1 text-rose-400 hover:bg-rose-950">
               Delete test
             </button>
           </div>
@@ -81,7 +81,7 @@ export function TestHeader({ test, course, slug, today }: { test: Sheet; course:
         <button
           onClick={() => void update({ status: done ? "not_started" : "done" })}
           className={`rounded-md border px-3 py-1 text-sm ${
-            done ? "border-emerald-600 bg-emerald-600 text-white" : "border-zinc-300 text-zinc-700 hover:border-zinc-500 dark:border-zinc-700 dark:text-zinc-200"
+            done ? "border-emerald-600 bg-emerald-600 text-white" : "hover:border-zinc-500 border-zinc-700 text-zinc-200"
           }`}
           title={done ? "Click to mark it not done again" : "Mark it done once you've handed it in on itslearning"}
         >
@@ -101,7 +101,7 @@ function EditTest({ test, onCancel, onSave }: { test: Sheet; onCancel: () => voi
   const [policy, setPolicy] = useState<AiPolicy>(test.ai_policy);
   return (
     <form
-      className="grid gap-2 rounded-lg bg-zinc-100 p-3 sm:grid-cols-2 dark:bg-zinc-900"
+      className="grid gap-2 rounded-lg p-3 sm:grid-cols-2 bg-zinc-900"
       onSubmit={(e) => {
         e.preventDefault();
         onSave({ title: title.trim(), due_at: due, weight_pct: weight ? Number(weight) : null, ai_policy: policy });
@@ -126,10 +126,10 @@ function EditTest({ test, onCancel, onSave }: { test: Sheet; onCancel: () => voi
         </select>
       </Field>
       <div className="flex justify-end gap-1 sm:col-span-2">
-        <button type="button" onClick={onCancel} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-200 dark:hover:bg-zinc-800">
+        <button type="button" onClick={onCancel} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-800">
           Cancel
         </button>
-        <button type="submit" disabled={!title.trim() || !due} className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900">
+        <button type="submit" disabled={!title.trim() || !due} className="rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white">
           Save
         </button>
       </div>

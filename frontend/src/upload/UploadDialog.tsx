@@ -57,9 +57,9 @@ export function UploadDialog(props: Props) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="upload-title"
-        className="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl dark:bg-zinc-900"
+        className="flex max-h-[92vh] w-full max-w-5xl flex-col rounded-t-2xl shadow-2xl sm:rounded-2xl bg-zinc-900"
       >
-        <header className="flex items-start justify-between gap-4 border-b border-zinc-200 px-5 py-4 dark:border-zinc-800">
+        <header className="flex items-start justify-between gap-4 border-b px-5 py-4 border-zinc-800">
           <div>
             <h2 id="upload-title" className="font-semibold">
               Add to {sem.name}
@@ -68,14 +68,14 @@ export function UploadDialog(props: Props) {
           </div>
           <button
             onClick={onAddMore}
-            className="shrink-0 rounded-md px-2 py-1 text-sm text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            className="shrink-0 rounded-md px-2 py-1 text-sm text-zinc-300 hover:bg-zinc-800"
           >
             + More files
           </button>
         </header>
 
         {rows.length > 1 && (
-          <div className="grid items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-5 py-2.5 sm:grid-cols-[auto_repeat(3,minmax(0,1fr))] dark:border-zinc-800 dark:bg-zinc-950/40">
+          <div className="grid items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-5 py-2.5 sm:grid-cols-[auto_repeat(3,minmax(0,1fr))] border-zinc-800 bg-zinc-950/40">
             <span className="text-xs font-medium text-zinc-500">Set all selected:</span>
             <CourseSelect
               courses={sem.courses}
@@ -95,21 +95,21 @@ export function UploadDialog(props: Props) {
         )}
 
         {notices.length > 0 && (
-          <ul className="space-y-0.5 border-b border-zinc-200 px-5 py-2.5 text-sm text-zinc-600 dark:border-zinc-800 dark:text-zinc-400">
+          <ul className="space-y-0.5 border-b px-5 py-2.5 text-sm border-zinc-800 text-zinc-400">
             {notices.map((n, i) => (
               <li key={i}>{n}</li>
             ))}
           </ul>
         )}
 
-        <ul className="flex-1 divide-y divide-zinc-200 overflow-y-auto dark:divide-zinc-800">
+        <ul className="flex-1 divide-y overflow-y-auto divide-zinc-800">
           {unpacking && rows.length === 0 && <li className="px-5 py-4 text-sm text-zinc-500">Unpacking…</li>}
           {rows.map((row) => (
             <UploadRowView key={row.key} row={row} sem={sem} onChange={(p) => onChange(row.key, p)} />
           ))}
         </ul>
 
-        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-200 px-5 py-3 dark:border-zinc-800">
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-3 border-zinc-800">
           <p className="text-sm text-zinc-500">
             {status}
             {skipping > 0 && !uploading && !unpacking && ` · unticked file${skipping === 1 ? "" : "s"} won't show up in the Inbox again`}
@@ -118,14 +118,14 @@ export function UploadDialog(props: Props) {
             <button
               onClick={onClose}
               disabled={adding}
-              className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-800"
             >
               Cancel
             </button>
             <button
               onClick={onSubmit}
               disabled={!canSubmit}
-              className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900"
+              className="rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white"
             >
               {adding ? "Adding…" : `Add ${included.length} file${included.length === 1 ? "" : "s"}`}
             </button>
@@ -164,10 +164,10 @@ function UploadRowView({ row, sem, onChange }: { row: UploadRow; sem: SemesterDe
         <StatusPill status={row.status} />
       </div>
 
-      {row.error && <p className="mt-1 ml-7 text-sm text-rose-600 dark:text-rose-400">{row.error}</p>}
-      {row.note && <p className="mt-1 ml-7 text-sm text-amber-700 dark:text-amber-400">{row.note}</p>}
+      {row.error && <p className="mt-1 ml-7 text-sm text-rose-400">{row.error}</p>}
+      {row.note && <p className="mt-1 ml-7 text-sm text-amber-400">{row.note}</p>}
       {a?.duplicates.map((d) => (
-        <p key={d.material_id} className="mt-1 ml-7 text-sm text-amber-700 dark:text-amber-400">
+        <p key={d.material_id} className="mt-1 ml-7 text-sm text-amber-400">
           Already uploaded to {d.course_code}
           {d.semester_slug !== sem.slug ? ` (${d.semester_slug})` : ""} as “{d.title}”.
         </p>
@@ -222,7 +222,7 @@ function Field({ label, hint, children }: { label: string; hint?: { text: string
       <div className="mb-1 text-xs font-medium text-zinc-500">{label}</div>
       {children}
       {hint && (
-        <p className={`mt-1 truncate text-xs ${hint.warn ? "text-amber-700 dark:text-amber-400" : "text-zinc-500"}`} title={hint.text}>
+        <p className={`mt-1 truncate text-xs ${hint.warn ? "text-amber-400" : "text-zinc-500"}`} title={hint.text}>
           {hint.text}
         </p>
       )}
@@ -234,8 +234,8 @@ function StatusPill({ status }: { status: UploadRow["status"] }) {
   const map: Partial<Record<UploadRow["status"], [string, string]>> = {
     uploading: ["Reading…", "text-zinc-500"],
     adding: ["Adding…", "text-zinc-500"],
-    added: ["Added ✓", "text-emerald-600 dark:text-emerald-400"],
-    failed: ["Failed", "text-rose-600 dark:text-rose-400"],
+    added: ["Added ✓", "text-emerald-400"],
+    failed: ["Failed", "text-rose-400"],
   };
   const entry = map[status];
   return entry ? <span className={`shrink-0 text-xs font-medium ${entry[1]}`}>{entry[0]}</span> : null;

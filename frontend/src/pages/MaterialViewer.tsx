@@ -36,7 +36,7 @@ export function MaterialViewer() {
           {material.sheet_id && (
             <Link
               to={`/s/${slug}/w/${material.sheet_id}`}
-              className="press shrink-0 rounded-md bg-zinc-900 px-2.5 py-1 text-sm font-medium text-white hover:no-underline dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              className="press shrink-0 rounded-md px-2.5 py-1 text-sm font-medium hover:no-underline bg-zinc-100 text-zinc-950 hover:bg-white"
             >
               Work on this sheet
             </Link>
@@ -45,7 +45,7 @@ export function MaterialViewer() {
             href={materialFileUrl(material.id)}
             target="_blank"
             rel="noreferrer"
-            className="press shrink-0 rounded-md border border-zinc-300 px-2.5 py-1 text-sm hover:border-zinc-500 dark:border-zinc-700"
+            className="press shrink-0 rounded-md border px-2.5 py-1 text-sm hover:border-zinc-500 border-zinc-700"
           >
             Open PDF ↗
           </a>

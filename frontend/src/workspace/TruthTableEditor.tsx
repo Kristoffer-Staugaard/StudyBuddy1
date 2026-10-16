@@ -90,23 +90,23 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
           cancel();
         }
       }}
-      className="flex min-h-0 flex-col rounded-xl border-2 border-sky-300 bg-white dark:border-sky-900 dark:bg-zinc-900"
+      className="flex min-h-0 flex-col rounded-xl border-2 border-sky-900 bg-zinc-900"
     >
       {/* One bar: the table's size, how to fill it in, and the buttons that finish it. */}
-      <header className="flex flex-wrap items-center gap-1.5 border-b border-zinc-200 px-3 py-2 text-sm dark:border-zinc-800">
+      <header className="flex flex-wrap items-center gap-1.5 border-b px-3 py-2 text-sm border-zinc-800">
         <SizeButton onClick={addColumn} disabled={columns >= MAX_COLUMNS}>+ column</SizeButton>
         <SizeButton onClick={() => removeColumn(columns - 1)} disabled={columns <= 1}>− column</SizeButton>
         <SizeButton onClick={addRow} disabled={rows >= MAX_ROWS}>+ row</SizeButton>
         <SizeButton onClick={() => removeRow(rows - 1)} disabled={rows <= 1}>− row</SizeButton>
         <Hint text="Click a cell to cycle T → F → empty, or use the arrow keys and type T or F (1 or 0); Backspace empties it." />
         <div className="ml-auto flex items-center gap-1">
-          <button type="button" onClick={cancel} className="rounded-md px-2.5 py-1 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <button type="button" onClick={cancel} className="rounded-md px-2.5 py-1 hover:bg-zinc-800">
             Cancel
           </button>
           <button
             type="button"
             onClick={() => onSave(table)}
-            className="rounded-md bg-zinc-900 px-2.5 py-1 font-medium text-white dark:bg-white dark:text-zinc-900"
+            className="rounded-md px-2.5 py-1 font-medium bg-zinc-100 text-zinc-950 hover:bg-white"
           >
             {isNew ? "Insert" : "Update"}
           </button>
@@ -122,7 +122,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
               type="button"
               onMouseDown={(e) => e.preventDefault()} // keep the heading's cursor
               onClick={() => insertSymbol(s)}
-              className="min-w-7 rounded px-1.5 py-0.5 text-sm text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="min-w-7 rounded px-1.5 py-0.5 text-sm text-zinc-300 hover:bg-zinc-800"
             >
               {s}
             </button>
@@ -134,7 +134,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
             <thead>
               <tr>
                 {table.headers.map((h, c) => (
-                  <th key={c} className="border-b-2 border-zinc-300 p-1 align-bottom dark:border-zinc-600">
+                  <th key={c} className="border-b-2 p-1 align-bottom border-zinc-600">
                     <div className="flex items-center gap-0.5">
                       <input
                         ref={(el) => {
@@ -146,7 +146,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
                         aria-label={`Heading of column ${c + 1}`}
                         onFocus={() => (lastHeader.current = c)}
                         onChange={(e) => setHeader(c, e.target.value)}
-                        className="rounded border border-zinc-300 bg-white px-1.5 py-1 text-center font-medium dark:border-zinc-700 dark:bg-zinc-950"
+                        className="rounded border px-1.5 py-1 text-center font-medium border-zinc-700 bg-zinc-950"
                       />
                       {columns > 1 && (
                         <button
@@ -166,7 +166,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
             </thead>
             <tbody>
               {table.rows.map((row, r) => (
-                <tr key={r} className="border-b border-zinc-100 dark:border-zinc-800">
+                <tr key={r} className="border-b border-zinc-800">
                   {row.map((cell, c) => (
                     <td key={c} className="p-0.5 text-center">
                       <button
@@ -177,11 +177,11 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
                         aria-label={`Row ${r + 1}, ${table.headers[c] || `column ${c + 1}`}: ${cell || "empty"}`}
                         className={`h-8 w-full min-w-12 rounded font-mono font-semibold focus:outline-2 focus:outline-sky-500 ${
                           cell === "T"
-                            ? "text-emerald-700 dark:text-emerald-400"
+                            ? "text-emerald-400"
                             : cell === "F"
-                              ? "text-rose-700 dark:text-rose-400"
-                              : "text-zinc-300 dark:text-zinc-600"
-                        } hover:bg-zinc-100 dark:hover:bg-zinc-800`}
+                              ? "text-rose-400"
+                              : "text-zinc-600"
+                        } hover:bg-zinc-800`}
                       >
                         {cell || "·"}
                       </button>
@@ -206,7 +206,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
             value={variables}
             onChange={(e) => setVariables(Number(e.target.value))}
             aria-label="Number of variable columns"
-            className="rounded-md border border-zinc-300 bg-white px-1.5 py-0.5 hover:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
+            className="rounded-md border px-1.5 py-0.5 hover:border-zinc-500 border-zinc-700 bg-zinc-900"
           >
             {Array.from({ length: Math.min(columns, 6) }, (_, i) => i + 1).map((n) => (
               <option key={n} value={n}>
@@ -217,7 +217,7 @@ export function TruthTableEditor({ initial, isNew, onSave, onCancel }: Props) {
           <span className="text-zinc-500">column{variables === 1 ? "" : "s"}</span>
           <SizeButton onClick={() => setTable((t) => fillPattern(t, variables))}>Fill</SizeButton>
           {rows !== combinations && (
-            <span className="text-xs text-amber-700 dark:text-amber-400">
+            <span className="text-xs text-amber-400">
               {variables} variable{variables === 1 ? "" : "s"} give{variables === 1 ? "s" : ""} {combinations} rows; the table has {rows}.
             </span>
           )}
@@ -234,7 +234,7 @@ function SizeButton({ onClick, disabled, children }: { onClick: () => void; disa
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="rounded-md border border-zinc-300 px-2 py-0.5 hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-800"
+      className="rounded-md border px-2 py-0.5 disabled:opacity-40 border-zinc-700 hover:bg-zinc-800"
     >
       {children}
     </button>

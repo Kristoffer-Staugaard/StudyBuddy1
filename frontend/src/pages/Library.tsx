@@ -297,13 +297,13 @@ function EditRow({ material: m, sem, onDone }: { material: Material; sem: Semest
           >
             Delete
           </button>
-          <button type="button" onClick={onDone} className="rounded-md px-2.5 py-1.5 text-sm hover:bg-zinc-200 dark:hover:bg-zinc-800">
+          <button type="button" onClick={onDone} className="rounded-md px-2.5 py-1.5 text-sm hover:bg-zinc-800">
             Cancel
           </button>
           <button
             type="submit"
             disabled={save.isPending || !draft.title.trim()}
-            className="rounded-md bg-zinc-900 px-2.5 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900"
+            className="rounded-lg px-2.5 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white"
           >
             Save
           </button>

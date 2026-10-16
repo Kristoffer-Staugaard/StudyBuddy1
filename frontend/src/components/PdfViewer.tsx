@@ -77,7 +77,7 @@ function LazyPage({ pageNumber, width, aspect }: { pageNumber: number; width: nu
     <div
       ref={ref}
       id={`page-${pageNumber}`}
-      className="relative mx-auto mb-4 overflow-hidden bg-white shadow-sm ring-1 ring-zinc-200 dark:ring-zinc-800"
+      className="relative mx-auto mb-4 overflow-hidden bg-white shadow-sm ring-1 ring-zinc-800"
       style={{ width, minHeight: Math.round(width * aspect) }}
     >
       {/* Handwritten notes can be thousands of pen strokes and take a few seconds to draw. */}

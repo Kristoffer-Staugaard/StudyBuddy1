@@ -185,7 +185,7 @@ export function SplitInput({ sheet, slug, onClose }: { sheet: Sheet; slug: strin
   };
 
   return (
-    <div className="rounded-lg bg-zinc-50 p-3 dark:bg-zinc-950/50">
+    <div className="rounded-lg p-3 bg-zinc-950/50">
       <div className="flex gap-2">
         <input
           autoFocus
@@ -202,7 +202,7 @@ export function SplitInput({ sheet, slug, onClose }: { sheet: Sheet; slug: strin
         <button
           onClick={submit}
           disabled={!spec.trim() || add.isPending || !!preview.error}
-          className="shrink-0 rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900"
+          className="shrink-0 rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white"
         >
           Add{fresh.length ? ` ${fresh.length}` : ""}
         </button>
@@ -212,7 +212,7 @@ export function SplitInput({ sheet, slug, onClose }: { sheet: Sheet; slug: strin
       </div>
       <div className="mt-2 min-h-6 text-xs text-zinc-500">
         {preview.error ? (
-          <span className="text-rose-600 dark:text-rose-400">{preview.error.message}</span>
+          <span className="text-rose-400">{preview.error.message}</span>
         ) : fresh.length ? (
           <div className="flex flex-wrap gap-1">
             {fresh.map((p) => (
@@ -241,7 +241,7 @@ function DeadlineForm({ sheet, slug, onClose }: { sheet: Sheet; slug: string; on
 
   return (
     <form
-      className="grid gap-2 rounded-lg bg-zinc-50 p-3 sm:grid-cols-[1.4fr_0.7fr_1fr_auto] dark:bg-zinc-950/50"
+      className="grid gap-2 rounded-lg p-3 sm:grid-cols-[1.4fr_0.7fr_1fr_auto] bg-zinc-950/50"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate(
@@ -272,7 +272,7 @@ function DeadlineForm({ sheet, slug, onClose }: { sheet: Sheet; slug: string; on
         <button type="button" onClick={onClose} className="px-2 py-1.5 text-sm text-zinc-500">
           Cancel
         </button>
-        <button type="submit" className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900">
+        <button type="submit" className="rounded-lg px-3 py-1.5 text-sm font-medium bg-zinc-100 text-zinc-950 hover:bg-white">
           Save
         </button>
       </div>
@@ -306,7 +306,7 @@ function BookPicker({ sheet, slug, onClose }: { sheet: Sheet; slug: string; onCl
         aria-label="Textbook"
         value={sheet.book_id ?? ""}
         onChange={(e) => save.mutate(e.target.value ? Number(e.target.value) : null)}
-        className="min-w-0 rounded-md border border-zinc-300 bg-white px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
+        className="min-w-0 rounded-md border px-2 py-1 border-zinc-700 bg-zinc-900"
       >
         <option value="">The sheet itself (no textbook)</option>
         {books.map((b) => (
@@ -354,7 +354,7 @@ function SheetMenu({ title, open, setOpen, items }: { title: string; open: boole
         ⋯
       </button>
       {open && (
-        <div className="animate-pop-in absolute top-full right-0 z-30 mt-1 w-56 rounded-xl border border-zinc-200 bg-white p-1 text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+        <div className="animate-pop-in absolute top-full right-0 z-30 mt-1 w-56 rounded-xl border p-1 text-sm shadow-xl border-zinc-700 bg-zinc-900">
           {items.filter(Boolean).map((item) => {
             const { label, onClick, danger } = item as Exclude<MenuEntry, false>;
             return (
@@ -364,8 +364,8 @@ function SheetMenu({ title, open, setOpen, items }: { title: string; open: boole
                   onClick();
                   setOpen(false);
                 }}
-                className={`block w-full rounded-md px-3 py-1.5 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
-                  danger ? "text-rose-600 dark:text-rose-400" : ""
+                className={`block w-full rounded-md px-3 py-1.5 text-left hover:bg-zinc-800 ${
+                  danger ? "text-rose-400" : ""
                 }`}
               >
                 {label}

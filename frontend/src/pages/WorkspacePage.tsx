@@ -143,8 +143,8 @@ export function WorkspacePage() {
               own ? (
                 <AddProblem sheetId={s.id} onAdded={select} noun={noun} />
               ) : (
-                <div className="space-y-2 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-                  <p className="text-sm text-zinc-600 dark:text-zinc-300">Split this sheet into exercises to write answers for each one.</p>
+                <div className="space-y-2 rounded-xl border p-4 border-zinc-800 bg-zinc-900">
+                  <p className="text-sm text-zinc-300">Split this sheet into exercises to write answers for each one.</p>
                   <SplitInput sheet={s} slug={slug!} onClose={() => void sheet.refetch()} />
                 </div>
               )
@@ -152,11 +152,11 @@ export function WorkspacePage() {
               <>
                 <StatusBar exercise={current} slug={slug!} courseId={s.course_id} sheetId={s.id} noun={own ? noun : "Exercise"} />
                 <ExerciseWork key={current.id} exercise={current} course={course} sheetId={s.id} slug={slug!} py={py} r={r} />
-                <div className="flex justify-between border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800">
+                <div className="flex justify-between border-t pt-3 text-sm border-zinc-800">
                   <button
                     disabled={index <= 0}
                     onClick={() => select(exercises[index - 1])}
-                    className="text-zinc-500 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-white"
+                    className="text-zinc-500 disabled:opacity-30 hover:text-white"
                   >
                     ← {index > 0 ? exercises[index - 1].label : ""}
                   </button>
@@ -179,7 +179,7 @@ export function WorkspacePage() {
                   <button
                     disabled={index >= exercises.length - 1}
                     onClick={() => select(exercises[index + 1])}
-                    className="text-zinc-500 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-white"
+                    className="text-zinc-500 disabled:opacity-30 hover:text-white"
                   >
                     {index < exercises.length - 1 ? exercises[index + 1].label : ""} →
                   </button>
@@ -294,10 +294,10 @@ function SheetSide(props: {
 }
 
 const PICK_STYLE: Record<string, string> = {
-  not_started: "border-zinc-300 text-zinc-700 hover:border-zinc-400 dark:border-zinc-600 dark:text-zinc-200",
-  in_progress: "border-amber-400 bg-amber-100 text-amber-900 hover:border-amber-300 dark:bg-amber-950 dark:text-amber-200",
+  not_started: "hover:border-zinc-400 border-zinc-600 text-zinc-200",
+  in_progress: "border-amber-400 hover:border-amber-300 bg-amber-950 text-amber-200",
   done: "border-emerald-600 bg-emerald-600 text-white hover:border-emerald-400 hover:bg-emerald-500",
-  skipped: "border-zinc-200 text-zinc-400 line-through hover:border-zinc-500 dark:border-zinc-700",
+  skipped: "text-zinc-400 line-through hover:border-zinc-500 border-zinc-700",
 };
 
 function ExercisePicker(props: { exercises: Exercise[]; current: Exercise; worked: Map<number, boolean>; onSelect: (e: Exercise) => void }) {
@@ -371,8 +371,8 @@ function StatusBar(props: { exercise: Exercise; slug: string; courseId: number |
             active(b)
               ? b.status === "done"
                 ? "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-500"
-                : "border-zinc-500 bg-zinc-200 hover:border-zinc-400 dark:bg-zinc-700"
-              : "border-zinc-300 text-zinc-600 hover:border-zinc-500 dark:border-zinc-700 dark:text-zinc-300"
+                : "border-zinc-500 hover:border-zinc-400 bg-zinc-700"
+              : "hover:border-zinc-500 border-zinc-700 text-zinc-300"
           }`}
         >
           {b.label}

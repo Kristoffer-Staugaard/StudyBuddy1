@@ -334,8 +334,8 @@ export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave:
 
   const lowest = Math.max(0, ...shown.flatMap((m) => (isPatch(m) ? m.runs.map((r) => r[0]) : m.points.map((p) => p[1]))), ...(live?.points.map((p) => p[1]) ?? []));
   const hint = TOOLS.find((t) => t.id === tool)?.hint;
-  const quiet = "rounded-md px-2 py-1.5 text-sm text-zinc-500 hover:text-zinc-900 disabled:opacity-30 dark:hover:text-white";
-  const chosen = "rounded-md bg-zinc-200 px-2 py-1.5 text-sm font-medium text-zinc-900 dark:bg-zinc-800 dark:text-white";
+  const quiet = "rounded-md px-2 py-1.5 text-sm text-zinc-500 disabled:opacity-30 hover:text-white";
+  const chosen = "rounded-md px-2 py-1.5 text-sm font-medium bg-zinc-800 text-white";
 
   return (
     <div className="flex flex-1 flex-col gap-3">
@@ -393,7 +393,7 @@ export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave:
           onClick={() => void save()}
           disabled={!marks.length || saving}
           title="Add a picture of this drawing to the exercise's photos"
-          className="rounded-md border border-zinc-300 px-2.5 py-1.5 text-sm font-medium hover:bg-zinc-100 disabled:opacity-30 dark:border-zinc-700 dark:hover:bg-zinc-800"
+          className="rounded-md border px-2.5 py-1.5 text-sm font-medium disabled:opacity-30 border-zinc-700 hover:bg-zinc-800"
         >
           {saving ? "Saving…" : "Save to answer"}
         </button>
@@ -401,7 +401,7 @@ export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave:
       {saveError && <p className="text-sm text-rose-600">{saveError}</p>}
 
       {/* The inner box scrolls; the paper is at least as tall as the box and grows as you draw down. */}
-      <div className="relative flex-1 overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800" style={{ minHeight: "24rem" }}>
+      <div className="relative flex-1 overflow-hidden rounded-lg border border-zinc-800" style={{ minHeight: "24rem" }}>
         <div className="absolute inset-0 overflow-y-auto bg-zinc-950">
           <svg
             ref={svg}

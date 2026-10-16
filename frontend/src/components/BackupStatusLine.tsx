@@ -22,7 +22,7 @@ export function BackupStatusLine({ compact = false }: { compact?: boolean }) {
   const problem = status.stale || status.error;
 
   return (
-    <p className={`text-xs ${problem ? "text-amber-700 dark:text-amber-400" : "text-zinc-500"}`} title={compact ? (status.folder ?? undefined) : undefined}>
+    <p className={`text-xs ${problem ? "text-amber-400" : "text-zinc-500"}`} title={compact ? (status.folder ?? undefined) : undefined}>
       {when ? `Backed up ${when}` : "Not backed up yet"}
       {!compact && <> · {status.folder}</>}
       {status.error && <> · last attempt failed: {status.error}</>}

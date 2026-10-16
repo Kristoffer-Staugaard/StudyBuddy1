@@ -12,7 +12,7 @@ function Snippet({ text }: { text: string }) {
     <>
       {text.split("**").map((part, i) =>
         i % 2 ? (
-          <mark key={i} className="rounded bg-amber-200 px-0.5 text-zinc-900 dark:bg-amber-500/40 dark:text-amber-100">
+          <mark key={i} className="rounded px-0.5 bg-amber-500/40 text-amber-100">
             {part}
           </mark>
         ) : (
@@ -33,7 +33,7 @@ export function SearchResults({ slug, query, course, courses }: { slug: string; 
   if (results.error) return <ErrorState error={results.error} />;
   if (results.data.length === 0) {
     return (
-      <p className="rounded-xl border-2 border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500 dark:border-zinc-700">
+      <p className="rounded-xl border-2 border-dashed p-8 text-center text-sm text-zinc-500 border-zinc-700">
         No pages mention “{query}”. Handwritten notes can't be searched; look through that week's lectures instead.
       </p>
     );
@@ -43,7 +43,7 @@ export function SearchResults({ slug, query, course, courses }: { slug: string; 
   const groups = new Map<number, SearchHit[]>();
   for (const hit of results.data) groups.set(hit.material_id, [...(groups.get(hit.material_id) ?? []), hit]);
   return (
-    <ul className="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
+    <ul className="divide-y rounded-xl border divide-zinc-800 border-zinc-800 bg-zinc-900">
       {[...groups.values()].map(([best, ...more]) => {
         const c = byId.get(best.course_id);
         const viewer = (page: number) => `/s/${slug}/m/${best.material_id}#page=${page}`;
@@ -58,7 +58,7 @@ export function SearchResults({ slug, query, course, courses }: { slug: string; 
                 {best.title}
               </Link>
             </div>
-            <Link to={viewer(best.page)} className="mt-1 block text-sm text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white">
+            <Link to={viewer(best.page)} className="mt-1 block text-sm text-zinc-400 hover:text-white">
               <span className="mr-1.5 text-xs text-zinc-500">p. {best.page}</span>
               <Snippet text={best.snippet} />
             </Link>
@@ -68,7 +68,7 @@ export function SearchResults({ slug, query, course, courses }: { slug: string; 
                 {more.slice(0, 12).map((h, i) => (
                   <Fragment key={h.page}>
                     {i > 0 && ", "}
-                    <Link to={viewer(h.page)} className="underline decoration-zinc-400 hover:text-zinc-900 dark:hover:text-white">
+                    <Link to={viewer(h.page)} className="underline decoration-zinc-400 hover:text-white">
                       {h.page}
                     </Link>
                   </Fragment>

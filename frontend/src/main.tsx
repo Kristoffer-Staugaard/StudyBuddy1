@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router";
 
 import "./index.css";
+import { ErrorPage, NotFound, RootErrorPage } from "./components/ErrorPage";
 import { Layout } from "./components/Layout";
 import { Loading } from "./components/States";
 import { CheatSheetPage } from "./pages/CheatSheetPage";
@@ -23,26 +24,39 @@ const queryClient = new QueryClient({
 const router = createBrowserRouter([
   {
     element: <Layout />,
+    errorElement: <RootErrorPage />, // the layout itself broke
     children: [
-      { index: true, element: <CurrentSemesterRedirect /> },
-      { path: "s/:slug", element: <SemesterDashboard /> },
-      { path: "s/:slug/library", element: <Library /> },
-      { path: "s/:slug/c/:code", element: <CoursePage /> },
-      { path: "s/:slug/practice", element: <PracticePage /> },
-      { path: "s/:slug/tests", element: <TestsPage /> },
-      { path: "s/:slug/notes", element: <NotesPage /> },
-      { path: "s/:slug/notes/cheat-sheet", element: <CheatSheetPage /> },
-      { path: "s/:slug/notes/:topicId", element: <TopicPage /> },
-      // The viewer pulls in PDF.js (~1 MB), so load it only when a PDF is opened.
       {
-        path: "s/:slug/w/:sheetId",
-        HydrateFallback: Loading, // editor, math rendering and PDF viewer load on demand
-        lazy: async () => ({ Component: (await import("./pages/WorkspacePage")).WorkspacePage }),
-      },
-      {
-        path: "s/:slug/m/:id",
-        HydrateFallback: Loading, // shown while the viewer's code loads when opened directly by URL
-        lazy: async () => ({ Component: (await import("./pages/MaterialViewer")).MaterialViewer }),
+        // A page that breaks, or a link to nowhere, shows the error page inside the layout.
+        errorElement: <ErrorPage />,
+        children: [
+          { index: true, element: <CurrentSemesterRedirect /> },
+          { path: "s/:slug", element: <SemesterDashboard /> },
+          { path: "s/:slug/library", element: <Library /> },
+          { path: "s/:slug/c/:code", element: <CoursePage /> },
+          { path: "s/:slug/practice", element: <PracticePage /> },
+          { path: "s/:slug/tests", element: <TestsPage /> },
+          { path: "s/:slug/notes", element: <NotesPage /> },
+          { path: "s/:slug/notes/cheat-sheet", element: <CheatSheetPage /> },
+          { path: "s/:slug/notes/:topicId", element: <TopicPage /> },
+          // The viewer pulls in PDF.js (~1 MB), so load it only when a PDF is opened.
+          {
+            path: "s/:slug/w/:sheetId",
+            HydrateFallback: Loading, // editor, math rendering and PDF viewer load on demand
+            lazy: async () => ({
+              Component: (await import("./pages/WorkspacePage")).WorkspacePage,
+            }),
+          },
+          {
+            path: "s/:slug/m/:id",
+            HydrateFallback: Loading, // shown while the viewer's code loads when opened directly by URL
+            lazy: async () => ({
+              Component: (await import("./pages/MaterialViewer"))
+                .MaterialViewer,
+            }),
+          },
+          { path: "*", element: <NotFound /> },
+        ],
       },
     ],
   },

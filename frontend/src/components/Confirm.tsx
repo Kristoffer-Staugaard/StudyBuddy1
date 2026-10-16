@@ -62,18 +62,18 @@ function Dialog({ message, options, onAnswer }: { message: string; options: Opti
         aria-modal="true"
         aria-label={message}
         onMouseDown={(e) => e.stopPropagation()}
-        className="animate-pop-in w-full max-w-sm space-y-4 rounded-xl bg-white p-5 shadow-xl dark:bg-zinc-900"
+        className="animate-pop-in w-full max-w-sm space-y-4 rounded-xl p-5 shadow-xl bg-zinc-900"
       >
         <p className="text-sm">{message}</p>
         <div className="flex justify-end gap-2">
-          <button onClick={() => onAnswer(false)} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <button onClick={() => onAnswer(false)} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-800">
             Cancel
           </button>
           <button
             ref={yes}
             onClick={() => onAnswer(true)}
             className={`rounded-md px-3 py-1.5 text-sm font-medium text-white ${
-              options.danger ? "bg-rose-600 hover:bg-rose-700" : "bg-zinc-900 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+              options.danger ? "bg-rose-600 hover:bg-rose-700" : "bg-zinc-100 text-zinc-950 hover:bg-white"
             }`}
           >
             {options.action ?? "OK"}

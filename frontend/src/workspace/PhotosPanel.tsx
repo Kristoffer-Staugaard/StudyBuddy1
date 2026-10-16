@@ -37,7 +37,7 @@ export function PhotosPanel({ photos, uploading, onUpload, onChanged }: Props) {
       <button
         type="button"
         onClick={() => input.current?.click()}
-        className="flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-zinc-300 px-4 py-8 text-sm text-zinc-500 hover:border-zinc-400 hover:text-zinc-700 dark:border-zinc-700 dark:hover:text-zinc-300"
+        className="flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed px-4 py-8 text-sm text-zinc-500 hover:border-zinc-400 border-zinc-700 hover:text-zinc-300"
       >
         <span className="font-medium">Add photos of your work</span>
         <span className="text-xs">Drop them here, paste a screenshot (⌘V), or click to choose. iPhone photos work too.</span>
@@ -59,7 +59,7 @@ export function PhotosPanel({ photos, uploading, onUpload, onChanged }: Props) {
       {photos.length > 0 && (
         <div className="grid grid-cols-2 gap-3">
           {photos.map((p) => (
-            <figure key={p.id} className="group relative overflow-hidden rounded-lg border border-zinc-200 bg-white dark:border-zinc-800">
+            <figure key={p.id} className="group relative overflow-hidden rounded-lg border bg-white border-zinc-800">
               <button type="button" onClick={() => setOpen(p)} className="block w-full">
                 <img src={p.url} alt="Your work" loading="lazy" className="aspect-[4/3] w-full object-cover" />
               </button>

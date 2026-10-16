@@ -69,7 +69,7 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
           e.preventDefault();
           if (valid) create.mutate();
         }}
-        className="w-full max-w-lg space-y-4 rounded-t-2xl bg-white p-5 shadow-2xl sm:rounded-2xl dark:bg-zinc-900"
+        className="w-full max-w-lg space-y-4 rounded-t-2xl p-5 shadow-2xl sm:rounded-2xl bg-zinc-900"
       >
         <h2 id="new-sheet-title" className="font-semibold">
           {kind === "test" ? "Add an itslearning test" : kind === "graded" ? "Add a deadline" : "Add a sheet without a PDF"}
@@ -80,13 +80,13 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
           </p>
         )}
 
-        <div className={`flex rounded-lg bg-zinc-100 p-1 text-sm dark:bg-zinc-800 ${kind === "test" ? "hidden" : ""}`}>
+        <div className={`flex rounded-lg p-1 text-sm bg-zinc-800 ${kind === "test" ? "hidden" : ""}`}>
           {(["exercise", "graded"] as SheetKind[]).map((k) => (
             <button
               key={k}
               type="button"
               onClick={() => setKind(k)}
-              className={`flex-1 rounded-md py-1 ${kind === k ? "bg-white shadow-sm dark:bg-zinc-950" : "text-zinc-500"}`}
+              className={`flex-1 rounded-md py-1 ${kind === k ? "shadow-sm bg-zinc-950" : "text-zinc-500"}`}
             >
               {k === "graded" ? "Graded hand-in" : "Exercises"}
             </button>
@@ -132,15 +132,15 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
           </Labelled>
         )}
 
-        {create.error && <p className="text-sm text-rose-600 dark:text-rose-400">{create.error.message}</p>}
+        {create.error && <p className="text-sm text-rose-400">{create.error.message}</p>}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <button type="button" onClick={onClose} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-800">
             Cancel
           </button>
           <button
             type="submit"
             disabled={!valid || create.isPending}
-            className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900"
+            className="rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white"
           >
             Add
           </button>

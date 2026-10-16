@@ -5,7 +5,7 @@ import { formatShort } from "../dates";
 import { KIND_LABEL, KIND_ORDER, weekLabel } from "../labels";
 
 export const inputClass =
-  "w-full min-w-0 rounded-md border border-zinc-300 bg-white px-2 py-1.5 text-sm hover:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900";
+  "w-full min-w-0 rounded-md border px-2 py-1.5 text-sm hover:border-zinc-500 border-zinc-700 bg-zinc-900";
 
 export function CourseSelect(props: {
   courses: Course[];

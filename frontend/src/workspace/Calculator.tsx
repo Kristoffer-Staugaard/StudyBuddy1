@@ -32,7 +32,7 @@ const BUTTONS: [string, string, string][] = [
   ["(", "(", "open bracket"], [")", ")", "close bracket"],
 ];
 const PAD_BUTTON =
-  "rounded-md border border-zinc-200 px-1 py-1 font-mono text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800";
+  "rounded-md border px-1 py-1 font-mono text-xs border-zinc-700 hover:bg-zinc-800";
 
 // Kept outside React: the answer area is rebuilt for every exercise, the calculator shouldn't be.
 // Where it was dragged to survives a reload (this browser only; storage may be unavailable).
@@ -83,7 +83,7 @@ export function CalculatorButton() {
       onClick={() => set({ open: !open })}
       aria-pressed={open}
       className={`rounded-md px-2 py-1 text-sm ${
-        open ? "bg-zinc-200 text-zinc-900 dark:bg-zinc-800 dark:text-white" : "text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+        open ? "bg-zinc-800 text-white" : "text-zinc-500 hover:text-white"
       }`}
     >
       Calculator
@@ -202,7 +202,7 @@ export function Calculator() {
     <section
       ref={panel}
       aria-label="Calculator"
-      className={`fixed z-40 flex flex-col rounded-lg border border-zinc-200 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${
+      className={`fixed z-40 flex flex-col rounded-lg border border-zinc-700 bg-zinc-900 ${
         dragging ? "shadow-2xl ring-1 ring-sky-500/40" : "shadow-xl"
       }`}
       style={{ ...(at ? { left: at.x, top: at.y } : { right: "1.5rem", bottom: "3.5rem" }), width: "20rem", maxHeight: "60vh" }}
@@ -214,7 +214,7 @@ export function Calculator() {
         onPointerCancel={endDrag}
         onDoubleClick={(e) => !(e.target as HTMLElement).closest("button") && home()}
         title="Drag to move · double-click to put it back in the corner"
-        className={`flex touch-none items-center justify-between gap-2 border-b border-zinc-200 px-3 py-2 select-none dark:border-zinc-800 ${
+        className={`flex touch-none items-center justify-between gap-2 border-b px-3 py-2 select-none border-zinc-800 ${
           dragging ? "cursor-grabbing" : "cursor-grab"
         }`}
       >
@@ -226,11 +226,11 @@ export function Calculator() {
         </h2>
         <span className="flex gap-1 text-xs">
           {lines.length > 0 && (
-            <button onClick={() => set({ lines: [] })} className="rounded-md px-2 py-1 text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+            <button onClick={() => set({ lines: [] })} className="rounded-md px-2 py-1 text-zinc-500 hover:text-white">
               Clear
             </button>
           )}
-          <button onClick={() => set({ open: false })} aria-label="Close calculator" className="rounded-md px-2 py-1 text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+          <button onClick={() => set({ open: false })} aria-label="Close calculator" className="rounded-md px-2 py-1 text-zinc-500 hover:text-white">
             ✕
           </button>
         </span>
@@ -267,7 +267,7 @@ export function Calculator() {
         })}
       </div>
 
-      <div className="border-t border-zinc-200 p-2 dark:border-zinc-800">
+      <div className="border-t p-2 border-zinc-800">
         {/* onMouseDown: a click on a button leaves the cursor and the selection in the line. */}
         <div className="mb-2 grid grid-cols-6 gap-1" onMouseDown={(e) => e.preventDefault()}>
           {BUTTONS.map(([label, text, title]) => (
@@ -283,7 +283,7 @@ export function Calculator() {
             title="Work it out (Enter)"
             aria-label="Work it out"
             onClick={run}
-            className="col-span-3 rounded-md bg-zinc-900 px-1 py-1 font-mono text-xs font-medium text-white dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+            className="col-span-3 rounded-md px-1 py-1 font-mono text-xs font-medium bg-zinc-100 text-zinc-950 hover:bg-white"
           >
             =
           </button>
@@ -302,9 +302,9 @@ export function Calculator() {
           placeholder="Type a calculation, press Enter"
           spellCheck={false}
           autoComplete="off"
-          className="w-full rounded-md border border-zinc-300 bg-white p-2 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-900"
+          className="w-full rounded-md border p-2 font-mono text-sm border-zinc-700 bg-zinc-900"
         />
-        {error && <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">{error}</p>}
+        {error && <p className="mt-1 text-xs text-rose-400">{error}</p>}
       </div>
     </section>
   );

@@ -41,17 +41,17 @@ export function BookPanel({ exerciseId, slug }: { exerciseId: number; slug: stri
 
   if (!book?.applies) return null;
   return (
-    <section className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+    <section className="rounded-xl border border-zinc-800 bg-zinc-900">
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
         <span className="font-medium">From the book</span>
         <span className="min-w-0 flex-1 truncate text-zinc-500">{heading(book)}</span>
         {book.page && book.material_id && (
-          <Link to={`/s/${slug}/m/${book.material_id}#page=${book.page}`} className="text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+          <Link to={`/s/${slug}/m/${book.material_id}#page=${book.page}`} className="text-zinc-500 hover:text-white">
             Open in book →
           </Link>
         )}
         {book.found && book.images.length > 0 && (
-          <button onClick={toggle} className="text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+          <button onClick={toggle} className="text-zinc-500 hover:text-white">
             {hidden ? "Show" : "Hide"}
           </button>
         )}
@@ -85,7 +85,7 @@ export function BookView({ exerciseId, slug }: { exerciseId: number; slug: strin
 }
 
 function BookBody({ book, bare = false }: { book: BookExercise; bare?: boolean }) {
-  const frame = bare ? "" : "border-t border-zinc-200 px-4 py-3 dark:border-zinc-800";
+  const frame = bare ? "" : "border-t px-4 py-3 border-zinc-800";
   if (!book.found) {
     return <p className={`text-sm text-zinc-500 ${frame}`}>{book.message}</p>;
   }
@@ -94,7 +94,7 @@ function BookBody({ book, bare = false }: { book: BookExercise; bare?: boolean }
       {(book.parts || book.starred || book.note) && (
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
           {book.parts && <span className="font-medium">Do parts {[...book.parts].join(", ")}</span>}
-          {book.starred && <span className="text-amber-700 dark:text-amber-400">Marked difficult in the book</span>}
+          {book.starred && <span className="text-amber-400">Marked difficult in the book</span>}
           {book.note && <span className="text-zinc-500">{book.note}</span>}
         </p>
       )}
@@ -140,7 +140,7 @@ export function BookDialog({ exerciseId, slug, label, onClose }: { exerciseId: n
     >
       <div role="dialog" aria-label={`Exercise ${label} in the book`} className="w-full max-w-3xl space-y-2">
         <BookPanel exerciseId={exerciseId} slug={slug} />
-        <button onClick={onClose} className="rounded-md bg-white px-3 py-1.5 text-sm shadow dark:bg-zinc-800">
+        <button onClick={onClose} className="rounded-md px-3 py-1.5 text-sm shadow bg-zinc-800">
           Close
         </button>
       </div>

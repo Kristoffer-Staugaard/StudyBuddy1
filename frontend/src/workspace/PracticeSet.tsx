@@ -51,7 +51,7 @@ export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; 
       <Breadcrumbs items={[{ label: "Overview", to: `/s/${slug}` }, { label: "Practice", to: `/s/${slug}/practice` }, { label: set.title }]} />
       {editing ? (
         <form
-          className="grid gap-2 rounded-lg bg-zinc-100 p-3 sm:grid-cols-[1.5fr_1fr_auto] dark:bg-zinc-900"
+          className="grid gap-2 rounded-lg p-3 sm:grid-cols-[1.5fr_1fr_auto] bg-zinc-900"
           onSubmit={(e) => {
             e.preventDefault();
             void save();
@@ -64,10 +64,10 @@ export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; 
             <TagsInput value={tags} onChange={setTags} known={knownTags(allSets ?? [])} />
           </div>
           <div className="flex gap-1 sm:col-start-3 sm:row-start-1">
-            <button type="submit" disabled={!title.trim()} className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900">
+            <button type="submit" disabled={!title.trim()} className="rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white">
               Save
             </button>
-            <button type="button" onClick={() => setEditing(false)} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-200 dark:hover:bg-zinc-800">
+            <button type="button" onClick={() => setEditing(false)} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-800">
               Cancel
             </button>
           </div>
@@ -94,11 +94,11 @@ export function PracticeSetHeader({ set, course, courses, slug }: { set: Sheet; 
                 setTags(set.tags.join(", "));
                 setEditing(true);
               }}
-              className="rounded-md px-2 py-1 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              className="rounded-md px-2 py-1 text-zinc-300 hover:bg-zinc-800"
             >
               Edit
             </button>
-            <button onClick={() => void remove()} className="rounded-md px-2 py-1 text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950">
+            <button onClick={() => void remove()} className="rounded-md px-2 py-1 text-rose-400 hover:bg-rose-950">
               Delete set
             </button>
           </div>
@@ -138,8 +138,8 @@ export function AddProblem(props: { sheetId: number; onAdded: (e: Exercise) => v
         title={`Add a ${noun.toLowerCase()}`}
         className={
           compact
-            ? "rounded-md border border-dashed border-zinc-300 px-2 py-1 text-sm text-zinc-500 hover:border-zinc-500 hover:text-zinc-900 dark:border-zinc-700 dark:hover:text-white"
-            : "rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900"
+            ? "rounded-md border border-dashed px-2 py-1 text-sm text-zinc-500 hover:border-zinc-500 border-zinc-700 hover:text-white"
+            : "rounded-lg px-3 py-1.5 text-sm font-medium bg-zinc-100 text-zinc-950 hover:bg-white"
         }
       >
         + {noun}
@@ -172,7 +172,7 @@ export function DeleteProblem(props: { exercise: Exercise; sheetId: number; hasW
   };
   return (
     <span className="text-xs">
-      <button onClick={() => void remove()} className="text-zinc-400 hover:text-rose-600 dark:hover:text-rose-400">
+      <button onClick={() => void remove()} className="text-zinc-400 hover:text-rose-400">
         Delete {noun.toLowerCase()} {exercise.label}
       </button>
       {error && <span className="ml-2 text-rose-600">{error}</span>}

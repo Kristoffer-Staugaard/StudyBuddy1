@@ -217,7 +217,7 @@ function NewSetForm(props: { slug: string; courses: Course[]; known: string[]; i
 
   return (
     <form
-      className="space-y-2 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
+      className="space-y-2 rounded-xl border p-4 border-zinc-800 bg-zinc-900"
       onSubmit={(e) => {
         e.preventDefault();
         void create();
@@ -239,10 +239,10 @@ function NewSetForm(props: { slug: string; courses: Course[]; known: string[]; i
       </div>
       <div className="flex items-center justify-end gap-2">
         {error && <span className="mr-auto text-xs text-rose-600">{error}</span>}
-        <button type="button" onClick={onCancel} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800">
+        <button type="button" onClick={onCancel} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-800">
           Cancel
         </button>
-        <button type="submit" disabled={!title.trim() || busy} className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-white dark:text-zinc-900">
+        <button type="submit" disabled={!title.trim() || busy} className="rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white">
           Create and open
         </button>
       </div>

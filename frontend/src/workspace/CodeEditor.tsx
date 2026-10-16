@@ -71,7 +71,7 @@ export function CodeEditor({ value, onChange, language, onRun, placeholder, minH
   return (
     <div
       ref={host}
-      className={`overflow-hidden rounded-lg border border-zinc-300 bg-white dark:border-zinc-700 dark:bg-zinc-900 ${fill ? "flex flex-1 flex-col" : ""}`}
+      className={`overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 ${fill ? "flex flex-1 flex-col" : ""}`}
     />
   );
 }

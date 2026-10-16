@@ -52,7 +52,7 @@ export function CodePanel({ language, runner: py, editorKey, code, savedOutput, 
         ) : (
           <button
             onClick={run}
-            className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white dark:bg-white dark:text-zinc-900"
+            className="rounded-lg px-3 py-1.5 text-sm font-medium bg-zinc-100 text-zinc-950 hover:bg-white"
           >
             ▶ Run <span className="ml-1 text-xs opacity-60">⌘↵</span>
           </button>
@@ -60,7 +60,7 @@ export function CodePanel({ language, runner: py, editorKey, code, savedOutput, 
         {language === "python" && (
           <button
             onClick={() => setShowInput(!showInput)}
-            className="rounded-md px-2 py-1.5 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white"
+            className="rounded-md px-2 py-1.5 text-sm text-zinc-500 hover:text-white"
           >
             {showInput ? "Hide" : "Program"} input{stdin && !showInput ? " ●" : ""}
           </button>
@@ -75,7 +75,7 @@ export function CodePanel({ language, runner: py, editorKey, code, savedOutput, 
             value={stdin}
             onChange={(e) => setStdin(e.target.value)}
             rows={3}
-            className="mt-1 w-full rounded-md border border-zinc-300 bg-white p-2 font-mono text-sm dark:border-zinc-700 dark:bg-zinc-900"
+            className="mt-1 w-full rounded-md border p-2 font-mono text-sm border-zinc-700 bg-zinc-900"
           />
         </label>
       )}
@@ -92,7 +92,7 @@ function Output({ py, hasRun, savedOutput }: { py: CodeRunner; hasRun: boolean; 
     return (
       <div>
         <p className="mb-1 text-xs text-zinc-500">Output from the last run</p>
-        <pre className="max-h-72 overflow-auto rounded-lg bg-zinc-100 p-3 text-sm text-zinc-700 dark:bg-zinc-900 dark:text-zinc-300">
+        <pre className="max-h-72 overflow-auto rounded-lg p-3 text-sm bg-zinc-900 text-zinc-300">
           {savedOutput}
         </pre>
       </div>

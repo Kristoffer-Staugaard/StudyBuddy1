@@ -93,7 +93,7 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
       {open && (
         <div
           role="menu"
-          className="animate-pop-in absolute top-full left-0 z-30 mt-1 w-64 rounded-xl border border-zinc-200 bg-white p-2 text-sm shadow-xl dark:border-zinc-700 dark:bg-zinc-900"
+          className="animate-pop-in absolute top-full left-0 z-30 mt-1 w-64 rounded-xl border p-2 text-sm shadow-xl border-zinc-700 bg-zinc-900"
         >
           <p className="px-2 pt-1 pb-2 text-xs text-zinc-500">
             Exercise {e.label} · {DESCRIBE[key]}
@@ -107,7 +107,7 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
           <MenuItem shortcut="3" onClick={() => done("solution")} active={key === "done_solution"}>
             ✓ Done after seeing the solution
           </MenuItem>
-          <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
+          <div className="my-1 border-t border-zinc-800" />
           <MenuItem shortcut="i" onClick={() => set({ status: "in_progress" })} active={key === "in_progress"}>
             In progress
           </MenuItem>
@@ -117,16 +117,16 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
           <MenuItem shortcut="n" onClick={() => set({ status: "not_started" })} active={key === "not_started"}>
             Not started
           </MenuItem>
-          <div className="my-1 border-t border-zinc-100 dark:border-zinc-800" />
+          <div className="my-1 border-t border-zinc-800" />
           <div className="flex items-center justify-between gap-2 px-2 py-1.5">
             <span className="text-xs text-zinc-500">Size</span>
-            <div className="flex overflow-hidden rounded-md border border-zinc-200 dark:border-zinc-700">
+            <div className="flex overflow-hidden rounded-md border border-zinc-700">
               {(["S", "M", "L"] as Effort[]).map((size) => (
                 <button
                   key={size}
                   onClick={() => set({ effort: size }, false)}
                   className={`px-2.5 py-0.5 text-xs ${
-                    e.effort === size ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900" : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                    e.effort === size ? "bg-zinc-100 text-zinc-950 hover:bg-white" : "hover:bg-zinc-800"
                   }`}
                 >
                   {size}
@@ -134,7 +134,7 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
               ))}
             </div>
           </div>
-          <label className="flex cursor-pointer items-center justify-between px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-300">
+          <label className="flex cursor-pointer items-center justify-between px-2 py-1.5 text-xs text-zinc-300">
             Optional (doesn't count)
             <input type="checkbox" checked={e.optional} onChange={(ev) => set({ optional: ev.target.checked }, false)} />
           </label>
@@ -144,14 +144,14 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
                 setOpen(false);
                 setShowBook(true);
               }}
-              className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
+              className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-zinc-800"
             >
               Show in book
             </button>
           )}
           <button
             onClick={() => navigate(`/s/${props.slug}/w/${props.sheetId}?e=${e.id}`)}
-            className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs hover:bg-zinc-800"
           >
             Open in workspace →
           </button>
@@ -160,7 +160,7 @@ export function ExerciseChip(props: { exercise: Exercise; slug: string; courseId
               remove.mutate(undefined);
               setOpen(false);
             }}
-            className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950"
+            className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-xs text-rose-400 hover:bg-rose-950"
           >
             Delete exercise {e.label}
           </button>
@@ -176,12 +176,12 @@ function MenuItem(props: { onClick: () => void; shortcut: string; active?: boole
     <button
       role="menuitem"
       onClick={props.onClick}
-      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
+      className={`flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left hover:bg-zinc-800 ${
         props.active ? "font-medium" : ""
       }`}
     >
       <span>{props.children}</span>
-      <kbd className="rounded border border-zinc-200 px-1 text-[10px] text-zinc-400 dark:border-zinc-700">{props.shortcut}</kbd>
+      <kbd className="rounded border px-1 text-[10px] text-zinc-400 border-zinc-700">{props.shortcut}</kbd>
     </button>
   );
 }

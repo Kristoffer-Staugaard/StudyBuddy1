@@ -95,7 +95,7 @@ export function NotesEditor({ markdown, onChange, placeholder = "Write your answ
       },
       attributes: {
         class:
-          "prose prose-sm prose-zinc dark:prose-invert max-w-none min-h-48 px-4 py-3 focus:outline-none [&_table]:my-2 [&_td]:border [&_th]:border [&_td]:px-2 [&_th]:px-2 [&_td]:border-zinc-300 [&_th]:border-zinc-300 dark:[&_td]:border-zinc-700 dark:[&_th]:border-zinc-700",
+          "prose prose-sm prose-zinc prose-invert max-w-none min-h-48 px-4 py-3 focus:outline-none [&_table]:my-2 [&_td]:border [&_th]:border [&_td]:px-2 [&_th]:px-2 [&_td]:border-zinc-700 [&_th]:border-zinc-700",
         "aria-label": label,
       },
     },
@@ -270,7 +270,7 @@ export function NotesEditor({ markdown, onChange, placeholder = "Write your answ
         truthTableOpen={truthTable !== null}
       />
       <div
-        className={`rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900 ${
+        className={`rounded-lg border border-zinc-800 bg-zinc-900 ${
           fill ? "flex flex-1 flex-col [&_.ProseMirror]:flex-1" : ""
         }`}
       >
@@ -332,7 +332,7 @@ function Toolbar(props: {
             const v = e.target.value;
             run((c) => (v === "p" ? c.setParagraph() : c.setHeading({ level: Number(v[1]) as 1 | 2 | 3 })));
           }}
-          className="rounded-md border border-zinc-300 bg-white px-1.5 py-1 text-sm hover:border-zinc-500 dark:border-zinc-700 dark:bg-zinc-900"
+          className="rounded-md border px-1.5 py-1 text-sm hover:border-zinc-500 border-zinc-700 bg-zinc-900"
         >
           <option value="p">Normal text</option>
           <option value="h1">Heading 1</option>
@@ -411,7 +411,7 @@ function NumberingMenu({ editor }: { editor: Editor }) {
         aria-pressed={!!current}
         onMouseDown={(e) => e.preventDefault()} // keep the selection in the text
         onClick={() => setOpen(!open)}
-        className={`rounded-md px-2 py-1 text-sm ${current ? "bg-white text-zinc-900" : "text-zinc-300 hover:bg-zinc-800"}`}
+        className={`rounded-md px-2 py-1 text-sm ${current ? "bg-zinc-100 text-zinc-950 hover:bg-white" : "text-zinc-300 hover:bg-zinc-800"}`}
       >
         {marker} List <span className="text-xs opacity-60">▾</span>
       </button>
@@ -518,7 +518,7 @@ function TableBar(props: {
   const run = (f: (c: ReturnType<Editor["chain"]>) => ReturnType<Editor["chain"]>) => f(editor.chain().focus()).run();
   const truth = fromCells(found.cells[0] ?? [], found.cells.slice(1));
   return (
-    <div className="flex flex-wrap items-center gap-1 rounded-lg bg-zinc-100 px-2 py-1 text-sm dark:bg-zinc-900">
+    <div className="flex flex-wrap items-center gap-1 rounded-lg px-2 py-1 text-sm bg-zinc-900">
       <span className="mr-1 text-xs text-zinc-500">Table:</span>
       <Tool label="Add a row above" onClick={() => run((c) => c.addRowBefore())}>+ row above</Tool>
       <Tool label="Add a row below" onClick={() => run((c) => c.addRowAfter())}>+ row below</Tool>
@@ -583,8 +583,8 @@ function Tool(props: { label: string; onClick: () => void; active?: boolean; dis
       onClick={props.onClick}
       className={`rounded-md px-2 py-1 text-sm disabled:opacity-35 ${
         props.active
-          ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
-          : "text-zinc-700 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          ? "bg-zinc-100 text-zinc-950 hover:bg-white"
+          : "text-zinc-300 hover:bg-zinc-800"
       }`}
     >
       {props.children}
@@ -592,4 +592,4 @@ function Tool(props: { label: string; onClick: () => void; active?: boolean; dis
   );
 }
 
-const Divider = () => <span aria-hidden className="mx-0.5 h-5 w-px bg-zinc-300 dark:bg-zinc-700" />;
+const Divider = () => <span aria-hidden className="mx-0.5 h-5 w-px bg-zinc-700" />;
