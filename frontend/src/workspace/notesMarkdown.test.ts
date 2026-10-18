@@ -283,6 +283,50 @@ describe("lists inside lists", () => {
     editor.destroy();
   });
 
+  test.each([
+    ["1. first\n", "1. first\n   $$\n   x^2\n   $$\n2. next\n"],
+    ["- first\n", "- first\n  $$\n  x^2\n  $$\n- next\n"],
+    ["- [ ] first\n", "- [ ] first\n  $$\n  x^2\n  $$\n- [ ] next\n"],
+  ])("Enter after an equation that ends an item of %j starts the next item", (markdown, expected) => {
+    for (const selectEquation of [false, true]) {
+      const editor = open(markdown);
+      editor.chain().focus().insertBlockMath({ latex: "x^2" }).run();
+      if (selectEquation) {
+        let at = -1;
+        editor.state.doc.descendants((node, pos) => {
+          if (node.type.name === "blockMath") at = pos;
+        });
+        editor.commands.setNodeSelection(at);
+      }
+      expect(press(editor, "Enter")).toBe(true);
+      type(editor, "next");
+      expect(notesMarkdown(editor)).toBe(expected);
+      editor.destroy();
+    }
+  });
+
+  test.each(["1. first\n", "- first\n", "- [ ] first\n"])("→ out of a table that ends an item of %j, then Enter, starts the next item", (markdown) => {
+    const editor = open(markdown);
+    editor.commands.setTextSelection(8); // after "first": list, item and line each open one position
+    editor.chain().focus().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run();
+    let end = -1;
+    editor.state.doc.descendants((node, pos, parent) => {
+      if (parent?.type.name === "tableCell") end = pos + node.nodeSize - 1;
+    });
+    editor.commands.setTextSelection(end); // the end of the last cell
+    type(editor, "c");
+    expect(press(editor, "ArrowRight")).toBe(true);
+    expect(press(editor, "Enter")).toBe(true);
+    type(editor, "next");
+    const out = notesMarkdown(editor);
+    editor.destroy();
+    const reopened = roundTrip(out); // the table and both items survive reopening
+    for (const note of [out, reopened]) {
+      expect(note.split("\n").at(-2)).toMatch(/^(2\.|-|- \[ \]) next$/);
+      expect(note).toMatch(/^ +\| +\| c +\|$/m);
+    }
+  });
+
   test("Enter in an empty item ends the inner list, whatever kind it's in", () => {
     for (const [markdown, expected] of [
       ["- [ ] first\n  - a\n", "- [ ] first\n  - a\n- [ ] x\n"],

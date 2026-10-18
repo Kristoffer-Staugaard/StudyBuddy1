@@ -10,8 +10,9 @@ import { TableKit } from "@tiptap/extension-table";
 import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list";
 import { BlockMath, InlineMath } from "@tiptap/extension-mathematics";
 import { Markdown } from "@tiptap/markdown";
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
-import { Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { Selection, TextSelection, type NodeSelection, type Transaction } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import python from "highlight.js/lib/languages/python";
 import r from "highlight.js/lib/languages/r";
@@ -264,8 +265,11 @@ const NestedLists = Extension.create({
         return true;
       },
       "Shift-Tab": () => outdentAcrossKinds(this.editor),
+      ArrowDown: () => leaveTableAtItemEnd(this.editor, "down"),
+      ArrowRight: () => leaveTableAtItemEnd(this.editor, "right"),
       // Enter in an empty item ends the list it's in.
       Enter: () => {
+        if (nextItemAfterBlock(this.editor)) return true;
         const { $from, empty } = this.editor.state.selection;
         const list = innermostList($from);
         const emptyItem = !!list && empty && $from.depth === list.depth + 2 && $from.node(list.depth + 1).content.size === 2;
@@ -274,6 +278,49 @@ const NestedLists = Extension.create({
     };
   },
 });
+
+const ITEM_KINDS = ["listItem", "taskItem"];
+/** Blocks that aren't text, so there's no line after them for Enter to split. */
+const isSolidBlock = (node: PMNode | null | undefined) => !!node && ["blockMath", "table"].includes(node.type.name);
+
+/** Enter on (or right after) an equation or table that ends an item starts the next item. There's
+ * no text after it for Enter to split, so it would otherwise do nothing. */
+function nextItemAfterBlock(editor: Editor): boolean {
+  const { state } = editor;
+  const { selection } = state;
+  // Not `instanceof NodeSelection`: the dev server can load two copies of that class.
+  const selected = isSolidBlock((selection as NodeSelection).node);
+  const $after = state.doc.resolve(selected ? selection.to : selection.from);
+  const item = $after.parent;
+  if (!(selected || selection.empty) || !isSolidBlock($after.nodeBefore)) return false;
+  if (!ITEM_KINDS.includes(item.type.name) || $after.index() !== item.childCount) return false;
+  const next = item.type.createAndFill();
+  if (!next) return false;
+  const pos = $after.after();
+  const tr = state.tr.insert(pos, next);
+  editor.view.dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 1))).scrollIntoView());
+  return true;
+}
+
+/** ↓ in the last row (or → at the end of the last cell) of a table that ends an item puts the
+ * cursor just below the table, where Enter starts the next item. */
+function leaveTableAtItemEnd(editor: Editor, dir: "down" | "right"): boolean {
+  const { $head, empty } = editor.state.selection;
+  if (!empty) return false;
+  let depth = $head.depth;
+  while (depth > 0 && $head.node(depth).type.name !== "table") depth--;
+  if (depth < 2 || !ITEM_KINDS.includes($head.node(depth - 1).type.name)) return false;
+  const item = $head.node(depth - 1);
+  if ($head.index(depth - 1) !== item.childCount - 1) return false; // something follows the table
+  const lastRow = $head.index(depth) === $head.node(depth).childCount - 1;
+  const lastCell = $head.index(depth + 1) === $head.node(depth + 1).childCount - 1;
+  const lastLine = $head.index(depth + 2) === $head.node(depth + 2).childCount - 1;
+  if (!lastRow || !lastLine) return false;
+  if (dir === "right" ? !lastCell || $head.parentOffset !== $head.parent.content.size : !editor.view.endOfTextblock("down")) return false;
+  const tr = editor.state.tr.setSelection(new GapCursor(editor.state.doc.resolve($head.after(depth))));
+  editor.view.dispatch(tr.scrollIntoView());
+  return true;
+}
 
 /** Move the item at the cursor a level in (under the item above it) or out. */
 export const indentItem = (editor: Editor) => editor.commands.sinkListItem("listItem") || editor.commands.sinkListItem("taskItem");
