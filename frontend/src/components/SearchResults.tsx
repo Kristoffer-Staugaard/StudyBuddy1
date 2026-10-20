@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { api, type Course, type SearchHit } from "../api";
 import { KIND_BADGE, KIND_LABEL } from "../labels";
@@ -29,6 +29,8 @@ export function SearchResults({ slug, query, course, courses }: { slug: string; 
     queryFn: () => api.search(slug, query, course),
     placeholderData: (previous) => previous, // keep old results while typing
   });
+  const location = useLocation();
+  const back = { library: location.pathname + location.search }; // the viewer's breadcrumb leads back to these results
   if (results.isPending) return <Loading />;
   if (results.error) return <ErrorState error={results.error} />;
   if (results.data.length === 0) {
@@ -54,11 +56,11 @@ export function SearchResults({ slug, query, course, courses }: { slug: string; 
                 {c?.code}
               </span>
               <span className={`rounded-md px-1.5 py-0.5 text-xs ${KIND_BADGE[best.kind]}`}>{KIND_LABEL[best.kind]}</span>
-              <Link to={viewer(best.page)} className="min-w-0 flex-1 truncate font-medium hover:underline">
+              <Link to={viewer(best.page)} state={back} className="min-w-0 flex-1 truncate font-medium hover:underline">
                 {best.title}
               </Link>
             </div>
-            <Link to={viewer(best.page)} className="mt-1 block text-sm text-zinc-400 hover:text-white">
+            <Link to={viewer(best.page)} state={back} className="mt-1 block text-sm text-zinc-400 hover:text-white">
               <span className="mr-1.5 text-xs text-zinc-500">p. {best.page}</span>
               <Snippet text={best.snippet} />
             </Link>
@@ -68,7 +70,7 @@ export function SearchResults({ slug, query, course, courses }: { slug: string; 
                 {more.slice(0, 12).map((h, i) => (
                   <Fragment key={h.page}>
                     {i > 0 && ", "}
-                    <Link to={viewer(h.page)} className="underline decoration-zinc-400 hover:text-white">
+                    <Link to={viewer(h.page)} state={back} className="underline decoration-zinc-400 hover:text-white">
                       {h.page}
                     </Link>
                   </Fragment>

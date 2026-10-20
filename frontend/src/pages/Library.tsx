@@ -4,7 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useParams, useSearchParams } from "react-router";
 
 import { api, type Course, type Material, type MaterialKind, type MaterialUpdate, type SemesterDetail } from "../api";
 import { Breadcrumbs } from "../components/Breadcrumbs";
@@ -217,6 +217,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function MaterialRow(props: { material: Material; course: Course; sem: SemesterDetail; isNew: boolean; week?: number }) {
   const { material: m, course, sem, isNew, week } = props;
   const [editing, setEditing] = useState(false);
+  const location = useLocation(); // the viewer's breadcrumb leads back here, filters and all
   if (editing) return <EditRow material={m} sem={sem} onDone={() => setEditing(false)} />;
 
   return (
@@ -226,7 +227,7 @@ function MaterialRow(props: { material: Material; course: Course; sem: SemesterD
       </span>
       {m.kind !== "past_exam" && <span className={`w-[72px] rounded-full px-2 py-px text-center text-xs ${KIND_BADGE[m.kind]}`}>{KIND_SHORT[m.kind]}</span>}
       <span className="min-w-0 flex-[1_1_240px]">
-        <Link to={`/s/${sem.slug}/m/${m.id}`} className="hover:underline">
+        <Link to={`/s/${sem.slug}/m/${m.id}`} state={{ library: location.pathname + location.search }} className="hover:underline">
           {m.title}
         </Link>
         {isNew && <span className="ml-1.5 rounded-full bg-blue-900 px-[7px] py-px text-[11px] font-semibold text-blue-200">NEW</span>}

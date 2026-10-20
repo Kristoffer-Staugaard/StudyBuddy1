@@ -1,12 +1,12 @@
 // The Overview: today's date and how far behind you are, the week's classes with their material,
-// and three cards: this week's sheets (with when each is discussed in class), where you left off,
+// and three cards: this week's sheets (with when each is discussed in class), your to do list,
 // and tests and hand-ins.
 
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
-import { api, type Course, type Deadline, type SemesterDetail, type Sheet } from "../api";
+import { api, type Course, type Deadline, type SemesterDetail, type Sheet, type Todo } from "../api";
 import { ErrorState, Loading } from "../components/States";
 import { isoDate, mondayOf, nowFor, timetableQuery, WeekCalendar } from "../components/WeekCalendar";
 import { formatLong } from "../dates";
@@ -49,7 +49,7 @@ export function SemesterDashboard() {
 
       <div className="grid auto-rows-fr grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
         <SheetsCard sem={sem} />
-        <ContinueCard sem={sem} />
+        <TodoCard />
         <TestsCard sem={sem} />
       </div>
     </div>
@@ -133,57 +133,166 @@ function SheetsCard({ sem }: { sem: SemesterDetail }) {
   );
 }
 
-/** The exercise you worked on last and where to pick up, and others you've started. */
-function ContinueCard({ sem }: { sem: SemesterDetail }) {
-  const { data } = useQuery({ queryKey: ["recent-work", sem.slug], queryFn: () => api.recentWork(sem.slug) });
-  const courses = new Map(sem.courses.map((c) => [c.id, c]));
-  const last = data?.last;
+/** Your own to do list: write, tick off, and drag into order. Done ones fold away at the bottom. */
+function TodoCard() {
+  const qc = useQueryClient();
+  const { data: todos } = useQuery({ queryKey: ["todos"], queryFn: api.todos });
+  const [text, setText] = useState("");
+  const [editing, setEditing] = useState<number | null>(null);
+  const [showDone, setShowDone] = useState(false);
+  const [dragging, setDragging] = useState<{ id: number; order: number[] } | null>(null);
+
+  // Every change shows straight away; the list is fetched again once the server has it.
+  const change = (next: (list: Todo[]) => Todo[], save: () => Promise<unknown>) => {
+    qc.setQueryData<Todo[]>(["todos"], (list) => next(list ?? []));
+    save().finally(() => qc.invalidateQueries({ queryKey: ["todos"] }));
+  };
+  const add = () => {
+    if (!text.trim()) return;
+    const t = text.trim();
+    setText("");
+    change((list) => [...list, { id: -Date.now(), text: t, done: false }], () => api.createTodo(t));
+  };
+  const update = (id: number, patch: Partial<Omit<Todo, "id">>) =>
+    change((list) => list.map((t) => (t.id === id ? { ...t, ...patch } : t)), () => api.updateTodo(id, patch));
+  const remove = (id: number) => change((list) => list.filter((t) => t.id !== id), () => api.deleteTodo(id));
+  /** Put the open ones in this order (done ones keep theirs, after them). */
+  const reorder = (openIds: number[]) => {
+    const byId = new Map((todos ?? []).map((t) => [t.id, t]));
+    const list = [...openIds.map((id) => byId.get(id)!), ...(todos ?? []).filter((t) => t.done)];
+    change(() => list, () => api.reorderTodos(list.map((t) => t.id)));
+  };
+
+  const all = todos ?? [];
+  const open = all.filter((t) => !t.done);
+  const done = all.filter((t) => t.done);
+  const byId = new Map(all.map((t) => [t.id, t]));
+  const shown = dragging ? dragging.order.map((id) => byId.get(id)!).filter(Boolean) : open;
+
   return (
-    <Card title="Continue where you left off">
-      {!data ? null : !last ? (
-        <p className="text-sm text-zinc-400">Nothing yet. Open a sheet and start writing; it shows up here.</p>
-      ) : (
-        <>
-          <Link
-            to={`/s/${sem.slug}/w/${last.sheet_id}?e=${last.next_id ?? last.exercise_id}`}
-            className="lift press-card flex flex-col gap-1.5 rounded-lg border border-zinc-700 bg-[#1a2230] p-3.5 hover:border-zinc-500 hover:no-underline"
-          >
-            <span className="text-xs text-zinc-400">Last worked on {when(new Date(last.worked_at), sem.today)}</span>
-            <span className="font-semibold">
-              <Code course={courses.get(last.course_id ?? -1)} /> {last.sheet_title.replace(/\s*\(week [^)]*\)\s*$/i, "")}
-            </span>
-            <span className="text-[13px] text-zinc-400">
-              {last.status === "done" ? `Finished ${last.label}` : `Working on ${last.label}`}
-              {last.still_open.length > 0 && ` · ${last.still_open.join(", ")} still open`}
-            </span>
-            <span className="flex items-center gap-2">
-              <span className="flex-1">
-                <Bar done={last.done} total={last.total} color={courses.get(last.course_id ?? -1)?.color ?? "#8696a7"} />
+    <Card title="To do">
+      {todos && open.length === 0 && <p className="text-sm text-zinc-400">{done.length ? "All done." : "Nothing yet. Write your first to do below."}</p>}
+      {shown.length > 0 && (
+        <ul className="-mx-2 flex flex-col">
+          {shown.map((t) => (
+            <li
+              key={t.id}
+              draggable={editing !== t.id && t.id > 0}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                setDragging({ id: t.id, order: open.map((o) => o.id) });
+              }}
+              onDragOver={(e) => {
+                if (!dragging) return;
+                e.preventDefault();
+                if (dragging.id === t.id) return;
+                const order = dragging.order.filter((id) => id !== dragging.id);
+                order.splice(order.indexOf(t.id) + (dragging.order.indexOf(dragging.id) < dragging.order.indexOf(t.id) ? 1 : 0), 0, dragging.id);
+                setDragging({ ...dragging, order });
+              }}
+              onDrop={(e) => e.preventDefault()}
+              onDragEnd={() => {
+                if (dragging && dragging.order.join() !== open.map((o) => o.id).join()) reorder(dragging.order);
+                setDragging(null);
+              }}
+              className={`group flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-zinc-800/60 ${dragging?.id === t.id ? "opacity-40" : ""}`}
+            >
+              <span className="cursor-grab text-zinc-600 select-none group-hover:text-zinc-400" title="Drag to reorder">
+                ⠿
               </span>
-              <span className="text-[13px] text-zinc-400 tabular-nums">
-                {last.done}/{last.total}
-              </span>
-            </span>
-            <span className="mt-1 self-start rounded-lg bg-zinc-100 px-3 py-1.5 text-sm font-medium text-zinc-950">
-              {last.next_label ? `Continue with ${last.next_label} →` : "All done here: open the sheet →"}
-            </span>
-          </Link>
-          {data.started.length > 0 && (
-            <>
-              <p className="mt-1 text-xs font-semibold tracking-wider text-zinc-500 uppercase">Started, not finished</p>
-              {data.started.map((e) => (
-                <Link key={e.exercise_id} to={`/s/${sem.slug}/w/${e.sheet_id}?e=${e.exercise_id}`} className="-mx-2 -my-1 flex justify-between gap-3 rounded-md px-2 py-1 text-sm hover:bg-zinc-800/60">
-                  <span className="min-w-0 truncate">
-                    <Code course={courses.get(e.course_id ?? -1)} /> {e.sheet_title.replace(/\s*\(week [^)]*\)\s*$/i, "")} · {e.label}
+              <Check checked={false} onClick={() => update(t.id, { done: true })} />
+              {editing === t.id ? (
+                <TodoEdit
+                  initial={t.text}
+                  onDone={(next) => {
+                    setEditing(null);
+                    if (next && next !== t.text) update(t.id, { text: next });
+                  }}
+                />
+              ) : (
+                <span onClick={() => t.id > 0 && setEditing(t.id)} className="min-w-0 flex-1 cursor-text break-words">
+                  {t.text}
+                </span>
+              )}
+              {editing !== t.id && !dragging && (
+                <span className="shrink-0 text-zinc-500 opacity-0 group-hover:opacity-100">
+                  <IconButton label="Delete" onClick={() => remove(t.id)}>
+                    ×
+                  </IconButton>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && add()}
+        placeholder="Add a to do…"
+        className="rounded-md border border-zinc-700 bg-zinc-950/40 px-2.5 py-1.5 text-sm placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+      />
+      {done.length > 0 && (
+        <div className="mt-auto flex flex-col">
+          <button onClick={() => setShowDone(!showDone)} className="self-start text-xs text-zinc-400 hover:text-white">
+            {showDone ? "▾" : "▸"} Done ({done.length})
+          </button>
+          {showDone && (
+            <ul className="-mx-2 mt-1 flex flex-col">
+              {done.map((t) => (
+                <li key={t.id} className="group flex items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-zinc-800/60">
+                  <Check checked onClick={() => update(t.id, { done: false })} />
+                  <span className="min-w-0 flex-1 break-words text-zinc-500 line-through">{t.text}</span>
+                  <span className="shrink-0 text-zinc-500 opacity-0 group-hover:opacity-100">
+                    <IconButton label="Delete" onClick={() => remove(t.id)}>
+                      ×
+                    </IconButton>
                   </span>
-                  <span className="shrink-0 text-[13px] text-zinc-400">{when(new Date(e.worked_at), sem.today)}</span>
-                </Link>
+                </li>
               ))}
-            </>
+            </ul>
           )}
-        </>
+        </div>
       )}
     </Card>
+  );
+}
+
+function Check({ checked, onClick }: { checked: boolean; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={checked ? "Mark as not done" : "Mark as done"}
+      className={`flex size-4 shrink-0 items-center justify-center rounded border text-[11px] leading-none ${checked ? "border-emerald-500 bg-emerald-500 text-zinc-950" : "border-zinc-500 hover:border-zinc-300"}`}
+    >
+      {checked && "✓"}
+    </button>
+  );
+}
+
+function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+  return (
+    <button onClick={onClick} aria-label={label} title={label} className="rounded px-1 hover:bg-zinc-700 hover:text-white">
+      {children}
+    </button>
+  );
+}
+
+/** Edit a to do in place: Enter or clicking away saves, Esc cancels. */
+function TodoEdit({ initial, onDone }: { initial: string; onDone: (text: string | null) => void }) {
+  const [value, setValue] = useState(initial);
+  return (
+    <input
+      autoFocus
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={() => onDone(value.trim() || null)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") onDone(null);
+      }}
+      className="min-w-0 flex-1 rounded border border-zinc-600 bg-zinc-950/40 px-1.5 py-0.5 text-sm focus:outline-none"
+    />
   );
 }
 

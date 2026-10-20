@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 
 import { api, materialFileUrl } from "../api";
 import { PdfViewer } from "../components/PdfViewer";
@@ -9,6 +9,8 @@ import { KIND_BADGE, KIND_LABEL, weekHeading } from "../labels";
 
 export function MaterialViewer() {
   const { slug, id } = useParams();
+  // Opened from the Library (its list or its search): lead back there, with its filters and query.
+  const fromLibrary = (useLocation().state as { library?: string } | null)?.library;
   const semQuery = useQuery({ queryKey: ["semester", slug], queryFn: () => api.semester(slug!) });
   const matQuery = useQuery({ queryKey: ["materials", slug], queryFn: () => api.materials(slug!) });
 
@@ -27,7 +29,9 @@ export function MaterialViewer() {
         <Breadcrumbs
           items={[
             { label: "Overview", to: `/s/${slug}` },
-            course ? { label: <CourseCrumb {...course} />, to: `/s/${slug}/c/${course.code}` } : { label: "Library", to: `/s/${slug}/library` },
+            fromLibrary || !course
+              ? { label: "Library", to: fromLibrary ?? `/s/${slug}/library` }
+              : { label: <CourseCrumb {...course} />, to: `/s/${slug}/c/${course.code}` },
             { label: material.title },
           ]}
         />

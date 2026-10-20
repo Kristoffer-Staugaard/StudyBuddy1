@@ -1,12 +1,12 @@
 // The Inbox: course PDFs and zips that showed up in Downloads and aren't in the library yet,
 // folded open under its sidebar item.
 // The backend looks at the folder whenever this asks: when you come back to the tab (you've
-// probably just downloaded something) and once a minute, which also keeps the tab title's count
-// current. "Add" runs the file through the normal upload review.
+// probably just downloaded something), when you go to another page or fold the Inbox open, and
+// once a minute, which also keeps the tab title's count current. "Add" runs the file through the normal upload review.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router";
 
 import { api, type Course, type InboxItem } from "../api";
 import { useToast } from "../components/Toast";
@@ -14,7 +14,7 @@ import { useUpload } from "../upload/UploadProvider";
 
 /** The sidebar's Inbox: a menu item with the count that folds open underneath to list the downloads. */
 export function InboxSection({ slug }: { slug: string }) {
-  const { data: inbox } = useQuery({
+  const { data: inbox, refetch } = useQuery({
     queryKey: ["inbox", slug],
     queryFn: () => api.inbox(slug),
     refetchOnWindowFocus: true,
@@ -23,6 +23,18 @@ export function InboxSection({ slug }: { slug: string }) {
   });
   const { data: sem } = useQuery({ queryKey: ["semester", slug], queryFn: () => api.semester(slug) });
   const [open, setOpen] = useState(false);
+
+  // Look again on every page change: other pages (Claude's work) scan the folder themselves, and
+  // the sidebar shouldn't lag a minute behind them. The first render already fetches.
+  const { pathname } = useLocation();
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    void refetch();
+  }, [pathname, refetch]);
 
   const courseItems = inbox?.items.filter((i) => i.course_ids.length > 0) ?? [];
   const otherItems = inbox?.items.filter((i) => i.course_ids.length === 0) ?? [];
@@ -41,7 +53,10 @@ export function InboxSection({ slug }: { slug: string }) {
   return (
     <div>
       <button
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          if (!open) void refetch();
+          setOpen(!open);
+        }}
         aria-expanded={open}
         aria-controls="inbox-list"
         className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm ${open ? "text-white" : "text-zinc-400 hover:text-white"}`}

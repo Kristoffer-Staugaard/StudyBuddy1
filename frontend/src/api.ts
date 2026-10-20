@@ -657,6 +657,13 @@ export interface ClaudeChatDetail extends ClaudeChatSummary {
   items: { role: "user" | "assistant"; text: string; label: string | null; tools: string[]; images: string[]; model: string | null; error: string | null }[];
 }
 
+/** A to do on the Overview, written by you. */
+export interface Todo {
+  id: number;
+  text: string;
+  done: boolean;
+}
+
 /** A photo sent with a message in the Claude panel (stored as JPEG). */
 export const claudePhotoUrl = (id: string) => apiUrl(`/claude/photos/${id}`);
 
@@ -720,6 +727,12 @@ export const api = {
   courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
   topic: (id: number) => request<TopicDetail>(`/topics/${id}`),
   exerciseNotes: (exerciseId: number) => request<ExerciseNotes>(`/exercises/${exerciseId}/notes`),
+  todos: () => request<Todo[]>("/todos"),
+  createTodo: (text: string) => request<Todo>("/todos", json("POST", { text })),
+  updateTodo: (id: number, patch: Partial<Omit<Todo, "id">>) => request<Todo>(`/todos/${id}`, json("PATCH", patch)),
+  deleteTodo: (id: number) => request<void>(`/todos/${id}`, { method: "DELETE" }),
+  /** Every to do's id, first to last. */
+  reorderTodos: (ids: number[]) => request<Todo[]>("/todos/order", json("PUT", { ids })),
   searchNotes: (courseId: number, q: string) => request<NoteSearchHit[]>(`/courses/${courseId}/notes/search?q=${encodeURIComponent(q)}`),
   courseCheatSheet: (courseId: number) => request<CheatSheetTopic[]>(`/courses/${courseId}/cheat-sheet`),
   updateTopic: (id: number, patch: { title?: string; summary?: string }) => request<TopicDetail>(`/topics/${id}`, json("PATCH", patch)),
