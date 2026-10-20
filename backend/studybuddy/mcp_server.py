@@ -913,8 +913,15 @@ def find_videos(course: str, sections: list[str] | None = None) -> str:
         if not found:
             return f"No videos for {c.code}" + (f" on sections {', '.join(sections)}." if sections else ".")
         lines = [f"Videos for {c.code}:"]
-        lines += [f"- video {v.id}: “{v.title}” ({v.series} #{v.number}, section {v.section or '?'})"
-                  f"{' · transcript read before' if v.transcript is not None else ''}" for v in found]
+        def saved(v: Video) -> str:
+            if v.transcript is None:
+                return " · transcript not downloaded yet"
+            return " · transcript saved" if v.transcript else " · no captions (no transcript)"
+
+        lines += [f"- video {v.id}: “{v.title}” ({v.series} #{v.number}, section {v.section or '?'}){saved(v)}" for v in found]
+        ready, total = videos.progress(db, c.id)
+        if ready < total:
+            lines.append(f"{ready} of {total} transcripts saved; StudyBuddy downloads the rest in the background, about one a minute.")
         return "\n".join(lines)
 
 
@@ -929,6 +936,8 @@ def video_transcript(video_id: int) -> str:
         except videos.VideoError as e:
             raise ToolError(str(e)) from None
         db.commit()
+        if not chunks:
+            raise ToolError(f"“{v.title}” has no captions on YouTube, so there's no transcript to read.")
         head = f"“{v.title}” (video {v.id}, section {v.section or '?'}) · https://www.youtube.com/watch?v={v.youtube_id}"
         return "\n".join([head] + [f"[{videos.clock(at)}] {text}" for at, text in chunks])
 
@@ -991,7 +1000,11 @@ def notes_overview(course: str | None = None) -> str:
             for t in topics:
                 waiting = sum(b.check_status == "unchecked" and b.made_by == "tutor" for b in t.blocks)
                 failed = sum(b.check_status == "failed" for b in t.blocks)
+                with_video = [b.video for b in t.blocks if b.video]
                 states = [f"{len(t.blocks)} blocks"] + ([f"{waiting} waiting for a check"] if waiting else []) + ([f"{failed} FAILED"] if failed else [])
+                states += [f"{len(with_video)} concepts with a video"] if with_video else []
+                states += [f"{n} video moments waiting for a check"] if (n := sum(v["check"] == "unchecked" for v in with_video)) else []
+                states += [f"{n} video moments FAILED"] if (n := sum(v["check"] == "failed" for v in with_video)) else []
                 sections = f" · §{', '.join(t.sections)}" if t.sections else ""
                 lines.append(f"  - topic {t.id} “{t.title}”{sections} · {', '.join(states)}")
             todo = notes.lectures_without_notes(db, c, date.today())
@@ -1020,6 +1033,10 @@ def get_topic(topic_id: int) -> str:
         db.commit()  # keep the sections looked up in the book
         if exercises:
             lines.append("Exercises on it: " + ", ".join(f"{e.label} (exercise {e.id}, {_status(e.status, e.confidence)})" for e in exercises))
+        shown = notes.topic_videos(t, videos.course_videos(db, t.course_id))
+        lines.append(
+            "Videos it shows: " + ("; ".join(f"video {v.id} “{v.title}”" + (" (picked for it)" if v.id in t.videos else "") for v in shown) if shown else "none")
+        )
         for b in t.blocks:
             who = "WRITTEN BY THE USER" if b.made_by == "me" else ("EDITED BY THE USER: never change it" if b.edited_by_user else "by the tutor")
             lines.append("")
@@ -1033,6 +1050,13 @@ def get_topic(topic_id: int) -> str:
             if b.sources:
                 lines.append(f"  Sources: {notes.describe_sources(db, b.sources)}")
             lines.append(f"  Check: {_check_text(b)}")
+            if b.video:
+                v = db.get(Video, b.video["video"])
+                check = {"unchecked": "WAITING FOR A CHECK", "checked": "checked", "failed": "FAILED A CHECK"}[b.video["check"]]
+                lines.append(
+                    f"  Video: video {b.video['video']} “{v.title if v else '(deleted)'}” at {videos.clock(b.video['at'])} · {check}"
+                    + (f" ({b.video['note']})" if b.video.get("note") else "")
+                )
         if not t.blocks:
             lines.append("No blocks yet.")
         return "\n".join(lines)
@@ -1098,6 +1122,45 @@ def record_check(block_id: int, verdict: Literal["checked", "failed"], note: str
         _notes_call(notes.record_check, b, verdict, note)
         db.commit()
         return f"Block {b.id} “{b.heading}”: {verdict}."
+
+
+@server.tool(annotations=WRITES)
+def set_note_video(block_id: int, video_id: int | None, at: int = 0) -> str:
+    """Point a concept to the part of a video that shows it: video_id (find_videos) and at, the
+    second where that part starts (from video_transcript, which you must read first). Only when the
+    video really shows that concept there. video_id None removes it. It waits for a check. Works on
+    any concept, also the user's: only the link changes, never their text."""
+    with _db() as db:
+        b = _get(db, NoteBlock, block_id)
+        _notes_call(notes.set_block_video, db, b, video_id, at)
+        db.commit()
+        if video_id is None:
+            return f"Block {b.id} “{b.heading}” has no video now."
+        return f"Block {b.id} “{b.heading}” now points to video {video_id} at {videos.clock(at)}; waiting for a check."
+
+
+@server.tool(annotations=WRITES)
+def set_topic_videos(topic_id: int, video_ids: list[int]) -> str:
+    """The videos a topic shows besides those on its textbook sections, which it shows by itself:
+    for a series without sections, or a topic without any. Replaces the earlier pick ([] for none)."""
+    with _db() as db:
+        t = _get(db, Topic, topic_id)
+        _notes_call(notes.set_topic_videos, db, t, video_ids)
+        db.commit()
+        shown = notes.topic_videos(t, videos.course_videos(db, t.course_id))
+        return f"“{t.title}” shows {len(shown)} video{'' if len(shown) == 1 else 's'} now ({len(t.videos)} picked for it)."
+
+
+@server.tool(annotations=WRITES)
+def record_video_check(block_id: int, verdict: Literal["checked", "failed"], note: str) -> str:
+    """Record your check of a concept's video moment, which you did NOT pick, after reading the
+    transcript around it: "checked" only if the video really shows that concept from that second
+    (note: what it shows there), else "failed" with what's wrong (where it is shown, if anywhere)."""
+    with _db() as db:
+        b = _get(db, NoteBlock, block_id)
+        _notes_call(notes.record_video_check, b, verdict, note)
+        db.commit()
+        return f"Block {b.id} “{b.heading}”, its video: {verdict}."
 
 
 @server.tool(annotations=WRITES)
@@ -1286,6 +1349,29 @@ def make_notes(course: str = "") -> str:
     )
 
 
+@server.prompt(title="Add videos to notes")
+def add_videos(course: str) -> str:
+    """Link each notes topic and concept to the videos that show it, e.g. course "DS820"."""
+    return (
+        f"Add videos to my {course} notes. I learn from videos, so every topic should have the right ones and each "
+        "concept should point to the moment a video shows it. Work like this:\n"
+        f"1. notes_overview (\"{course}\") lists the topics; find_videos (\"{course}\") lists the course's videos with "
+        "their textbook sections. A topic shows the videos on its sections by itself.\n"
+        "   Read only transcripts find_videos marks as saved: StudyBuddy downloads them in the background, one a "
+        "minute, because YouTube blocks an address that asks for many at once. Never call video_transcript on one "
+        "that isn't downloaded yet; skip that topic and tell me at the end, so I can run this again later.\n"
+        "2. For each topic, get_topic: it lists the videos it shows and each concept's video. If a topic shows none, "
+        "or a video that's on its subject has another or no section, pick them with set_topic_videos (only videos "
+        "that are really about the topic; read their transcripts to be sure).\n"
+        "3. For each concept without a video, read the transcripts of the topic's videos (video_transcript) and find "
+        "the moment where one explains or works an example of exactly that concept. set_note_video with that video "
+        "and the second where the explanation starts (a few seconds before, not in the middle of a sentence). If no "
+        "video really shows it, leave it without one: a wrong moment is worse than none. Don't change any text.\n"
+        "4. Tell me per topic how many concepts got a video and which didn't, and remind me to open a NEW chat and "
+        f"run 'Check new notes' ({course}) so the moments are checked."
+    )
+
+
 @server.prompt(title="Check new notes")
 def check_notes(course: str = "") -> str:
     """Check the notes waiting for a check against the course material (use a new chat)."""
@@ -1294,7 +1380,7 @@ def check_notes(course: str = "") -> str:
     return (
         f"Check the new notes{where} against the course material. You didn't write them: check them like a "
         "strict examiner.\n"
-        f"1. notes_overview ({scope}) shows which topics have blocks waiting for a check.\n"
+        f"1. notes_overview ({scope}) shows which topics have blocks or video moments waiting for a check.\n"
         "2. For each, read the topic with get_topic, then re-read every page each waiting block cites "
         "(read_pages; handwriting comes back as images).\n"
         "3. Check every claim: that the material really says it; that definitions and formulas match exactly "
@@ -1304,6 +1390,10 @@ def check_notes(course: str = "") -> str:
         "4. record_check: 'checked' only if everything is right, with a note naming the pages you re-read; "
         "otherwise 'failed', saying exactly what's wrong and what the material says instead. Don't fix blocks "
         "yourself.\n"
+        "5. Concepts whose video moment waits for a check (notes_overview counts them; get_topic shows them): read "
+        "the video's transcript (video_transcript) around that second. record_video_check: 'checked' only if the "
+        "video explains or works an example of exactly that concept from there, saying what it shows; otherwise "
+        "'failed', saying where it is shown instead, if anywhere.\n"
         "At the end, tell me how many passed and what failed."
     )
 

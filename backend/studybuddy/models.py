@@ -365,6 +365,9 @@ class Topic(Base):
     title: Mapped[str] = mapped_column(String(200))
     summary: Mapped[str] = mapped_column(Text, default="")  # 1–3 sentences at the top of the topic
     sections: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # Videos it shows besides those on its sections (Video ids): for a series without textbook
+    # sections, or a topic without any.
+    videos: Mapped[list[int]] = mapped_column(JSON, default=list, server_default="[]")
     sort: Mapped[int] = mapped_column(default=0)
     edited_by_user: Mapped[bool] = mapped_column(default=False)  # title/summary changed by you: the tutor leaves them
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
@@ -395,6 +398,9 @@ class NoteBlock(Base):
     # [{"material_id": 3, "pages": "2-3"}]: where in the course material it comes from.
     sources: Mapped[list[dict]] = mapped_column(JSON, default=list)
     exercise_ids: Mapped[list[int]] = mapped_column(JSON, default=list)  # exercises that practise exactly this
+    # The part of a video that shows this, chosen from its transcript and checked like the text:
+    # {"video": Video id, "at": seconds, "check": "unchecked" | "checked" | "failed", "note": "…"}.
+    video: Mapped[dict | None] = mapped_column(JSON)
     made_by: Mapped[str] = mapped_column(String(16), default="tutor")  # "tutor" | "me"
     # The lecture whose notes run added it ("New · added from Lecture 3").
     from_material_id: Mapped[int | None] = mapped_column(ForeignKey("material.id", ondelete="SET NULL"))

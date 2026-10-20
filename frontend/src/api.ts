@@ -503,6 +503,13 @@ export interface NoteBlock {
   truth_table_note: string;
   approved: boolean; // yours, or approved by you
   edited_by_user: boolean;
+  video: NoteVideo | null; // concept: the part of a video that shows it
+}
+
+export interface NoteVideo extends Video {
+  at: number; // seconds
+  at_label: string; // "3:20"
+  checked: boolean; // a second tutor chat confirmed the video shows it there
 }
 
 export interface NoteLectureRef {
@@ -523,6 +530,7 @@ export interface TopicSummary {
   to_approve: number;
   exercises_done: number;
   exercises_total: number;
+  video_count: number; // videos on its sections, and those picked for it
 }
 
 export interface LectureEntry {
@@ -533,6 +541,7 @@ export interface LectureEntry {
   summary: string;
   added_to: string[];
   new_topics: string[];
+  videos: { topic_id: number; title: string; videos: number }[]; // the topics it added to that have videos
 }
 
 export interface CourseNotes {
@@ -541,6 +550,8 @@ export interface CourseNotes {
   from_sheets: boolean; // a programming course without lectures: notes come from its exercise sheets
   lectures: LectureEntry[]; // newest first, until this week (its sheets, if from_sheets)
   waiting: number;
+  // The course's video transcripts downloaded so far, in the background (one a minute).
+  transcripts: { saved: number; total: number; blocked_until: string | null };
 }
 
 export interface NoteExercise {
@@ -558,6 +569,7 @@ export interface TopicDetail extends TopicSummary {
   edited_by_user: boolean;
   exercises: NoteExercise[];
   note_blocks: NoteBlock[];
+  videos: Video[]; // to watch for the topic, in series order
 }
 
 export interface CheatSheetTopic {
@@ -715,6 +727,12 @@ export const api = {
   jobsWaiting: () => request<JobsWaiting>("/jobs/waiting"),
   startJob: (kind: ClaudeJob["kind"]) => request<ClaudeJob>("/jobs", json("POST", { kind })),
   stopJob: (id: number) => request<ClaudeJob>(`/jobs/${id}/stop`, { method: "POST" }),
+  todos: () => request<Todo[]>("/todos"),
+  createTodo: (text: string) => request<Todo>("/todos", json("POST", { text })),
+  updateTodo: (id: number, patch: Partial<Omit<Todo, "id">>) => request<Todo>(`/todos/${id}`, json("PATCH", patch)),
+  deleteTodo: (id: number) => request<void>(`/todos/${id}`, { method: "DELETE" }),
+  /** Every to do's id, first to last. */
+  reorderTodos: (ids: number[]) => request<Todo[]>("/todos/order", json("PUT", { ids })),
   claudeSettings: () => request<ClaudeSettings>("/claude/settings"),
   saveClaudeSettings: (s: ClaudeSettings) => request<ClaudeSettings>("/claude/settings", json("PUT", s)),
   claudeStatus: () => request<{ installed: boolean; version: string | null }>("/claude/status"),
@@ -727,12 +745,6 @@ export const api = {
   courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
   topic: (id: number) => request<TopicDetail>(`/topics/${id}`),
   exerciseNotes: (exerciseId: number) => request<ExerciseNotes>(`/exercises/${exerciseId}/notes`),
-  todos: () => request<Todo[]>("/todos"),
-  createTodo: (text: string) => request<Todo>("/todos", json("POST", { text })),
-  updateTodo: (id: number, patch: Partial<Omit<Todo, "id">>) => request<Todo>(`/todos/${id}`, json("PATCH", patch)),
-  deleteTodo: (id: number) => request<void>(`/todos/${id}`, { method: "DELETE" }),
-  /** Every to do's id, first to last. */
-  reorderTodos: (ids: number[]) => request<Todo[]>("/todos/order", json("PUT", { ids })),
   searchNotes: (courseId: number, q: string) => request<NoteSearchHit[]>(`/courses/${courseId}/notes/search?q=${encodeURIComponent(q)}`),
   courseCheatSheet: (courseId: number) => request<CheatSheetTopic[]>(`/courses/${courseId}/cheat-sheet`),
   updateTopic: (id: number, patch: { title?: string; summary?: string }) => request<TopicDetail>(`/topics/${id}`, json("PATCH", patch)),

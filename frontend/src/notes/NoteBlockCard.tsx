@@ -12,6 +12,7 @@ import { inputClass } from "../components/Fields";
 import { CHIP } from "../progress/ExerciseChip";
 import { NotesEditor } from "../workspace/NotesEditor";
 import { NotesView } from "../workspace/NotesView";
+import { WatchPart } from "../workspace/VideoPlayer";
 
 export function useNotesRefresh() {
   const queryClient = useQueryClient();
@@ -84,6 +85,12 @@ export function NoteBlockCard(props: { block: NoteBlock; slug: string; exercises
         {fresh && b.from_lecture && <span className="text-[13px] text-zinc-400">added from {b.from_lecture}</span>}
       </div>
       <NotesView markdown={b.body_md} />
+      {b.video && (
+        <p className="flex flex-wrap items-center gap-2 text-xs">
+          <WatchPart video={b.video} className="rounded-md border border-zinc-700 px-2.5 py-1 text-[13px] text-zinc-200 hover:border-zinc-500" />
+          {!b.video.checked && <span className="text-amber-300">Not checked yet</span>}
+        </p>
+      )}
       {b.exercise_ids.length > 0 && (
         <p className="flex flex-wrap items-center gap-1 text-[13px] text-zinc-400">
           Your exercises on this:

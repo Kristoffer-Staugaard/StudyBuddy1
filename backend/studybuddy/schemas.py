@@ -587,6 +587,13 @@ class NoteBlockOut(BaseModel):
     truth_table_note: str
     approved: bool
     edited_by_user: bool
+    video: "NoteVideoOut | None"  # concept: the part of a video that shows it
+
+
+class NoteVideoOut(VideoOut):
+    at: int  # seconds
+    at_label: str  # "3:20"
+    checked: bool  # a second tutor chat watched (read) that part and confirmed it
 
 
 class NoteExerciseOut(BaseModel):
@@ -616,6 +623,15 @@ class TopicSummaryOut(BaseModel):
     to_approve: int  # … checked, not approved by you yet
     exercises_done: int
     exercises_total: int  # not counting optional or skipped ones
+    video_count: int  # videos on its sections, and those picked for it
+
+
+class LectureVideosOut(BaseModel):
+    """A topic a lecture added to, and how many videos it has."""
+
+    topic_id: int
+    title: str
+    videos: int
 
 
 class LectureEntryOut(BaseModel):
@@ -626,6 +642,20 @@ class LectureEntryOut(BaseModel):
     summary: str
     added_to: list[str]  # topics it added to
     new_topics: list[str]  # … of which it started these
+    videos: list[LectureVideosOut]  # … the ones of those with videos
+
+
+class TranscriptsOut(BaseModel):
+    """The course's video transcripts downloaded so far (in the background, one a minute)."""
+
+    saved: int  # also videos found to have no captions
+    total: int
+    blocked_until: datetime | None  # YouTube is refusing until about then; downloads wait
+
+    @field_validator("blocked_until")
+    @classmethod
+    def _assume_utc(cls, v: datetime | None) -> datetime | None:
+        return v.replace(tzinfo=UTC) if v and v.tzinfo is None else v
 
 
 class CourseNotesOut(BaseModel):
@@ -634,6 +664,7 @@ class CourseNotesOut(BaseModel):
     topics: list[TopicSummaryOut]
     lectures: list[LectureEntryOut]  # newest first, until this week (its sheets, if from_sheets)
     waiting: int  # blocks waiting for a check, all topics
+    transcripts: TranscriptsOut
 
 
 class TopicOut(TopicSummaryOut):
@@ -642,6 +673,7 @@ class TopicOut(TopicSummaryOut):
     edited_by_user: bool
     exercises: list[NoteExerciseOut]
     note_blocks: list[NoteBlockOut]
+    videos: list[VideoOut]  # to watch for the topic, in series order
 
 
 class TopicUpdate(BaseModel):

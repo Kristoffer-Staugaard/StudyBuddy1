@@ -121,11 +121,15 @@ def waiting_notes(db: Session) -> int:
 
 
 def waiting_check(db: Session) -> int:
+    """Notes, and concepts' video moments, waiting for a check."""
     sem = _semester(db)
     if sem is None:
         return 0
-    return db.scalar(select(func.count()).select_from(NoteBlock).join(Topic).where(
-        Topic.course_id.in_([c.id for c in sem.courses]), NoteBlock.made_by == "tutor", NoteBlock.check_status == "unchecked")) or 0
+    courses = Topic.course_id.in_([c.id for c in sem.courses])
+    notes_waiting = db.scalar(select(func.count()).select_from(NoteBlock).join(Topic).where(
+        courses, NoteBlock.made_by == "tutor", NoteBlock.check_status == "unchecked")) or 0
+    moments = db.scalars(select(NoteBlock.video).join(Topic).where(courses, NoteBlock.video.is_not(None))).all()
+    return notes_waiting + sum(v.get("check") == "unchecked" for v in moments if v)
 
 
 @dataclass(frozen=True)

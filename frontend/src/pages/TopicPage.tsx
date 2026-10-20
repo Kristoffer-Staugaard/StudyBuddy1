@@ -15,6 +15,7 @@ import { ErrorState, Loading } from "../components/States";
 import { CheatSheetTable, useApprovedOnly } from "../notes/CheatSheet";
 import { exerciseChip, NoteBlockCard, NoteForm, useNotesRefresh } from "../notes/NoteBlockCard";
 import { topicMeta } from "../notes/noteLabels";
+import { VideoList, VideoPlayerProvider } from "../workspace/VideoPlayer";
 
 export function TopicPage() {
   const { slug, topicId } = useParams();
@@ -161,8 +162,10 @@ export function TopicPage() {
         )
       ) : (
 
+      <VideoPlayerProvider>
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-3.5">
+          <VideoList title="Videos" videos={t.videos} id="videos" className="no-print" />
           {adding && <NoteForm topicId={t.id} onDone={() => setAdding(false)} />}
           {concepts.map((b) => (
             <NoteBlockCard key={b.id} block={b} slug={slug!} exercises={exercises} />
@@ -189,6 +192,7 @@ export function TopicPage() {
           <Sources topic={t} slug={slug!} />
         </aside>
       </div>
+      </VideoPlayerProvider>
       )}
     </div>
   );

@@ -29,9 +29,10 @@ export function weeksLabel(lectures: NoteLectureRef[], weeks: Week[]): string {
   return lo === hi ? `W${lo}` : `W${lo}–${hi}`;
 }
 
-/** "DS820 · Lectures 2–3 · §1.3 · W36–37" without the course */
+/** "DS820 · Lectures 2–3 · §1.3 · W36–37 · 3 videos" without the course */
 export function topicMeta(t: TopicSummary, weeks: Week[]): string {
-  return [lectureLabel(t.lectures), t.sections.length ? `§${t.sections.join(", §")}` : "", weeksLabel(t.lectures, weeks)].filter(Boolean).join(" · ");
+  const videos = t.video_count ? `${t.video_count} video${t.video_count === 1 ? "" : "s"}` : "";
+  return [lectureLabel(t.lectures), t.sections.length ? `§${t.sections.join(", §")}` : "", weeksLabel(t.lectures, weeks), videos].filter(Boolean).join(" · ");
 }
 
 /** What in a topic needs you, most urgent first. */

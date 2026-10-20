@@ -1,11 +1,12 @@
-// Videos in a practice set: "Watch first" at the top of the problem side, with one player that
-// the list and each problem's "Watch this part" both use (a problem that follows a video's example
-// starts it where that example starts). YouTube's privacy-enhanced player (youtube-nocookie.com).
+// Videos with one player that a list and each "Watch this part" both use: a practice set's "Watch
+// first" (a problem that follows a video's example starts it where that example starts), and a
+// notes topic's videos (a concept starts it where it's shown). YouTube's privacy-enhanced player
+// (youtube-nocookie.com).
 
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 
-import { api, type Video } from "../api";
+import { api, type NoteVideo, type Video } from "../api";
 
 type Playing = { video: Video; at: number; key: number };
 const PlayerContext = createContext<{ playing: Playing | null; play: (video: Video, at?: number) => void } | null>(null);
@@ -36,16 +37,22 @@ export const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padS
 
 /** The set's videos to watch first, and the player. Nothing when the set has none. */
 export function WatchFirst({ setId }: { setId: number }) {
-  const player = useVideoPlayer();
   const { data: videos } = useQuery({ queryKey: ["practice-videos", setId], queryFn: () => api.practiceSetVideos(setId) });
+  return <VideoList title="Watch first" videos={videos} className="mb-3" />;
+}
+
+/** A list of videos and the player (inside a VideoPlayerProvider). Nothing when there are none. */
+export function VideoList(props: { title: string; videos: Video[] | undefined; id?: string; className?: string }) {
+  const { title, videos, id, className = "" } = props;
+  const player = useVideoPlayer();
   const [open, setOpen] = useState(true);
   if (!player || ((!videos || videos.length === 0) && !player.playing)) return null;
   const { playing, play } = player;
 
   return (
-    <section aria-label="Watch first" className="mb-3 space-y-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3">
+    <section id={id} aria-label={title} className={`scroll-mt-4 space-y-2 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 ${className}`}>
       <button onClick={() => setOpen(!open)} className="group flex w-full items-baseline justify-between gap-2 text-left active:transform-none">
-        <h3 className="text-[15px] font-semibold">Watch first</h3>
+        <h3 className="text-[15px] font-semibold">{title}</h3>
         <span className="text-xs text-zinc-400 group-hover:text-white">{open ? "Hide" : `${videos?.length ?? 0} video${videos?.length === 1 ? "" : "s"} · Show`}</span>
       </button>
       {open && (
@@ -100,5 +107,24 @@ export function WatchFirst({ setId }: { setId: number }) {
         </>
       )}
     </section>
+  );
+}
+
+/** "▶ Watch this part: 1.5.1 Nested Quantifiers at 1:35": plays it in the page's player, or, where
+ * there is none (the Notes tab beside an exercise), opens it on YouTube at that second. */
+export function WatchPart({ video, className }: { video: NoteVideo; className: string }) {
+  const player = useVideoPlayer();
+  const label = `▶ Watch this part: ${shortTitle(video.title)} at ${video.at_label}`;
+  if (player) {
+    return (
+      <button onClick={() => player.play(video, video.at)} className={className}>
+        {label}
+      </button>
+    );
+  }
+  return (
+    <a href={`https://www.youtube.com/watch?v=${video.youtube_id}&t=${video.at}s`} target="_blank" rel="noreferrer" className={`${className} hover:no-underline`}>
+      {label} ↗
+    </a>
   );
 }

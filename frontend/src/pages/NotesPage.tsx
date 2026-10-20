@@ -134,9 +134,19 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
               ))}
             </section>
           )}
-          <h2 className="mt-1 text-xs font-semibold tracking-[0.06em] text-zinc-500 uppercase">
-            Topics <span className="font-normal tracking-normal normal-case">· in the order they came up</span>
-          </h2>
+          <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-xs font-semibold tracking-[0.06em] text-zinc-500 uppercase">
+              Topics <span className="font-normal tracking-normal normal-case">· in the order they came up</span>
+            </h2>
+            {notes.topics.some((t) => t.video_count > 0) && (
+              <span className="text-[13px]">
+                <AskPromptButton label={`Add videos to the ${course.code} notes`} prompt="add_videos" args={{ course: course.code }}>
+                  ▶ Link videos to each concept with Claude
+                </AskPromptButton>
+              </span>
+            )}
+          </div>
+          <TranscriptsLine transcripts={notes.transcripts} />
           {notes.topics.length === 0 ? (
             <p className="rounded-xl border border-dashed border-zinc-800 bg-[#10151c] px-5 py-[18px] text-sm text-zinc-400">
               No notes for {course.code} yet. In Claude Desktop: + → StudyBuddy → Make notes for new lectures.{" "}
@@ -197,6 +207,15 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
                       </Link>
                       {week && <span className="text-zinc-500"> · W{week}</span>}
                     </span>
+                    {l.videos.length > 0 && (
+                      <span className="flex flex-wrap gap-x-2 text-[13px]">
+                        {l.videos.map((v) => (
+                          <Link key={v.topic_id} to={`/s/${sem.slug}/notes/${v.topic_id}#videos`} className="text-zinc-300 hover:text-white">
+                            ▶ {v.title} · {v.videos} video{v.videos === 1 ? "" : "s"}
+                          </Link>
+                        ))}
+                      </span>
+                    )}
                     {!l.done ? (
                       <span className="text-[13px] text-amber-300">No notes yet</span>
                     ) : (
@@ -248,6 +267,21 @@ function CourseNotesView({ sem, course, notes, search }: { sem: SemesterDetail; 
         </aside>
       </div>
     </>
+  );
+}
+
+/** "Video transcripts: 62 of 129 downloaded …": Claude links videos to concepts from these. */
+function TranscriptsLine({ transcripts: t }: { transcripts: CourseNotes["transcripts"] }) {
+  if (t.total === 0 || t.saved === t.total) return null;
+  const until = t.blocked_until && new Date(t.blocked_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return (
+    <p className="text-[13px] text-zinc-400">
+      Video transcripts: {t.saved} of {t.total} downloaded.{" "}
+      {until
+        ? `Paused: YouTube is refusing downloads for now; StudyBuddy tries again at ${until}.`
+        : "The rest download in the background, about one a minute."}{" "}
+      Claude links videos only from downloaded ones.
+    </p>
   );
 }
 

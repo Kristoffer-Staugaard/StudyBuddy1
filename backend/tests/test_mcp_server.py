@@ -82,7 +82,7 @@ async def test_tools_are_listed(api):
         "create_practice_set", "add_practice_problems", "list_practice_sets", "revise_practice_problem", "record_practice_check", "sheet_topics",
         "find_videos", "video_transcript", "set_watch_first",
         "notes_overview", "get_topic", "create_topic", "update_topic", "add_notes", "revise_note",
-        "record_check", "finish_lecture", "run_python",
+        "record_check", "finish_lecture", "run_python", "set_note_video", "set_topic_videos", "record_video_check",
     }
 
 
@@ -168,7 +168,7 @@ async def test_graded_work_is_guarded(api):
 async def test_prompts(api):
     async with Client(mcp_server.server) as client:
         names = {p.name for p in (await client.list_prompts()).prompts}
-        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic", "practice_sheet", "check_practice", "make_notes", "check_notes"}
+        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic", "practice_sheet", "check_practice", "make_notes", "check_notes", "add_videos"}
         p = await client.get_prompt("check_my_work", {"course": "DS827", "exercise": "W41 problem 2"})
         assert "W41 problem 2" in p.messages[0].content.text
         p = await client.get_prompt("practice_topic", {"topic": "proof by induction"})  # course is optional
@@ -530,6 +530,136 @@ async def test_practice_built_around_videos_and_aimed_at_sheet_exercises(api, mo
     assert graded.is_error and "graded work" in texts(graded)
     assert "Watch first: video" in sheet_text and "Follows video" in sheet_text and "at 3:20" in sheet_text and "Prepares for: 1.5.19" in sheet_text
     assert "What is this asking: Find the number." in sheet_text
+
+
+@pytest.mark.anyio
+async def test_notes_get_videos_per_topic_and_per_concept(api, monkeypatch):
+    """A topic shows the videos on its sections and those picked for it; a concept points to the
+    second a video shows it, checked by a second chat; a lecture links to its topics' videos."""
+    from studybuddy import jobs, videos
+    from studybuddy.models import Course, Video
+
+    monkeypatch.setattr(videos, "fetch_transcript", lambda _id: [[0, "today nested quantifiers"], [95, "the order of quantifiers matters"]])
+    with mcp_server.session_factory() as db:
+        ds820 = db.scalar(select(Course).where(Course.code == "DS820"))
+        ds827 = db.scalar(select(Course).where(Course.code == "DS827"))
+        videos.import_series(db, ds820, "Discrete Math I", [
+            ("Jth7m3j8uGA", "Discrete Math - 1.5.1 Nested Quantifiers and Negations"),
+            ("01b3KjgPhfI", "Discrete Math - 1.7.1 Direct Proof"),
+            ("xyz", "Quantifier puzzles", None),
+        ])
+        videos.import_series(db, ds827, "MAT188", [("mat", "Lecture 3", "1.2")])
+        db.commit()
+        ids = {v.youtube_id: v.id for v in db.scalars(select(Video))}
+        assert db.get(Video, ids["mat"]).section == "1.2" and db.get(Video, ids["xyz"]).section is None
+
+    lecture = add_pdf(api, "DS820", "lecture", "Lecture 3", ["Kvantorer"])
+    src = [{"material_id": lecture["id"], "pages": "1"}]
+    async with Client(mcp_server.server) as client:
+        made = texts(await client.call_tool("create_topic", {"course": "DS820", "title": "Nested quantifiers", "summary": "s", "sections": ["1.5"]}))
+        topic_id = int(made.split("topic ")[1].split(" ")[0])
+        added = texts(await client.call_tool("add_notes", {"topic_id": topic_id, "from_lecture": lecture["id"], "blocks": [
+            {"kind": "concept", "heading": "Order matters", "body": "Swapping changes meaning.", "sources": src},
+            {"kind": "cheat", "heading": "Negation", "rule": "a", "section": "Laws", "body": "b", "sources": src},
+        ]}))
+        concept, row = [int(i) for i in added.split("(ids ")[1].split(")")[0].split(", ")]
+        unread = await client.call_tool("set_note_video", {"block_id": concept, "video_id": ids["Jth7m3j8uGA"], "at": 95})
+        await client.call_tool("video_transcript", {"video_id": ids["Jth7m3j8uGA"]})
+        past_end = await client.call_tool("set_note_video", {"block_id": concept, "video_id": ids["Jth7m3j8uGA"], "at": 900})
+        on_row = await client.call_tool("set_note_video", {"block_id": row, "video_id": ids["Jth7m3j8uGA"], "at": 95})
+        foreign = await client.call_tool("set_topic_videos", {"topic_id": topic_id, "video_ids": [ids["mat"]]})
+        set_ok = texts(await client.call_tool("set_note_video", {"block_id": concept, "video_id": ids["Jth7m3j8uGA"], "at": 95}))
+        picked = texts(await client.call_tool("set_topic_videos", {"topic_id": topic_id, "video_ids": [ids["xyz"]]}))
+        overview = texts(await client.call_tool("notes_overview", {"course": "DS820"}))
+        topic_text = texts(await client.call_tool("get_topic", {"topic_id": topic_id}))
+        with mcp_server.session_factory() as db:
+            assert jobs.waiting_check(db) == 3  # two blocks and one video moment
+        no_note = await client.call_tool("record_video_check", {"block_id": concept, "verdict": "checked", "note": " "})
+        await client.call_tool("record_video_check", {"block_id": concept, "verdict": "checked", "note": "1:35 explains why the order matters"})
+
+    t = api.get(f"/api/topics/{topic_id}").json()
+    notes_page = api.get(f"/api/courses/{t['course_id']}/notes").json()
+    assert unread.is_error and "Read the transcript first" in texts(unread)
+    assert past_end.is_error and "past the end" in texts(past_end)
+    assert on_row.is_error and "Only concepts" in texts(on_row)
+    assert foreign.is_error and "isn't one of DS820's videos" in texts(foreign)
+    assert no_note.is_error
+    assert "at 1:35; waiting for a check" in set_ok and "shows 2 videos now (1 picked for it)" in picked
+    assert "1 concepts with a video" in overview and "1 video moments waiting for a check" in overview
+    assert "Videos it shows: video" in topic_text and "(picked for it)" in topic_text and "Video: video" in topic_text and "at 1:35 · WAITING FOR A CHECK" in topic_text
+    assert [v["youtube_id"] for v in t["videos"]] == ["Jth7m3j8uGA", "xyz"] and t["video_count"] == 2
+    block = next(b for b in t["note_blocks"] if b["id"] == concept)
+    assert (block["video"]["youtube_id"], block["video"]["at_label"], block["video"]["checked"]) == ("Jth7m3j8uGA", "1:35", True)
+    assert next(b for b in t["note_blocks"] if b["id"] == row)["video"] is None
+    entry = next(e for e in notes_page["lectures"] if e["material_id"] == lecture["id"])
+    assert entry["videos"] == [{"topic_id": topic_id, "title": "Nested quantifiers", "videos": 2}]
+
+    async with Client(mcp_server.server) as client:  # a failed moment isn't shown; None removes it
+        await client.call_tool("record_video_check", {"block_id": concept, "verdict": "failed", "note": "shown at 0:00 instead"})
+        assert api.get(f"/api/topics/{topic_id}").json()["note_blocks"][0]["video"] is None
+        await client.call_tool("set_note_video", {"block_id": concept, "video_id": None})
+        assert "Video:" not in texts(await client.call_tool("get_topic", {"topic_id": topic_id}))
+
+
+def test_transcripts_download_in_the_background_one_at_a_time(api, monkeypatch):
+    """One download a minute; while YouTube blocks, nothing is asked for an hour (also not by the
+    tutor); a video without captions isn't asked for again."""
+    from datetime import UTC, datetime, timedelta
+
+    from studybuddy import videos
+    from studybuddy.models import Course, Video
+
+    asked, blocking = [], [False]
+
+    def fake_fetch(youtube_id):
+        asked.append(youtube_id)
+        if blocking[0]:
+            raise videos.Blocked("blocked")
+        return [] if youtube_id == "nocaps" else [[0, "hello"]]
+
+    monkeypatch.setattr(videos, "fetch_transcript", fake_fetch)
+    t0 = datetime(2026, 10, 20, 12, tzinfo=UTC)
+    with mcp_server.session_factory() as db:
+        ds827 = db.scalar(select(Course).where(Course.code == "DS827"))
+        videos.import_series(db, ds827, "S", [("a", "A", "1.1"), ("b", "B", "1.1"), ("nocaps", "C", "1.1")])
+        db.commit()
+        assert videos.fetch_next(db, t0) == "fetched"
+        assert videos.fetch_next(db, t0 + timedelta(seconds=30)) == "waiting"
+        assert videos.fetch_next(db, t0 + timedelta(seconds=61)) == "fetched"
+        blocking[0] = True
+        assert videos.fetch_next(db, t0 + timedelta(seconds=122)) == "blocked"
+        assert videos.fetch_next(db, t0 + timedelta(minutes=30)) == "waiting"
+        assert videos.blocked_until(db, t0 + timedelta(minutes=30)) is not None
+        blocking[0] = False
+        assert videos.fetch_next(db, t0 + timedelta(minutes=63)) == "fetched"
+        assert videos.fetch_next(db, t0 + timedelta(minutes=65)) == "done"
+        assert asked == ["nocaps", "b", "a", "a"]
+        assert db.scalar(select(Video).where(Video.youtube_id == "nocaps")).transcript == []
+        assert videos.progress(db, ds827.id) == (3, 3)
+        nocaps = db.scalar(select(Video.id).where(Video.youtube_id == "nocaps"))
+        later = db.scalar(select(Video).where(Video.youtube_id == "b"))
+        later.transcript = None
+        videos._state(db).value = {"next_at": None, "blocked_until": (datetime.now(UTC) + timedelta(hours=1)).isoformat()}
+        db.commit()
+        later_id = later.id
+
+    blocked = mcp_server.server  # the tutor isn't let through to YouTube while it blocks
+    import asyncio
+
+    async def calls():
+        async with Client(blocked) as client:
+            return (
+                await client.call_tool("video_transcript", {"video_id": later_id}),
+                await client.call_tool("video_transcript", {"video_id": nocaps}),
+                texts(await client.call_tool("find_videos", {"course": "DS827"})),
+            )
+
+    waiting, empty, found = asyncio.run(calls())
+    assert waiting.is_error and "blocking transcript downloads until" in texts(waiting) and asked.count("b") == 1
+    assert empty.is_error and "no captions" in texts(empty)
+    assert "transcript not downloaded yet" in found and "no captions" in found and "2 of 3 transcripts saved" in found
+    notes = api.get(f"/api/courses/{ds827.id}/notes").json()
+    assert notes["transcripts"]["saved"] == 2 and notes["transcripts"]["total"] == 3 and notes["transcripts"]["blocked_until"]
 
 
 def test_inbox_tools_import_and_skip(api, tmp_path, monkeypatch):

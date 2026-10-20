@@ -27,6 +27,7 @@ PROMPTS: dict[str, tuple[Group, str]] = {
     "practice_sheet": ("practice", "Adds practice sets, one per topic (waiting for a check)"),
     "make_notes": ("notes", "Adds notes and cheat-sheet rows (waiting for a check)"),
     "check_notes": ("notes", "Marks notes checked or failed"),
+    "add_videos": ("notes", "Adds videos to topics and concepts (waiting for a check)"),
 }
 
 

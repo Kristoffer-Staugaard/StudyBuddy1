@@ -10,3 +10,6 @@ def no_outside_world(monkeypatch):
     monkeypatch.setattr(settings, "inbox_dir", "")
     monkeypatch.setattr(settings, "itslearning_calendar", "")
     monkeypatch.setattr(settings, "backup_dir", "")
+    from studybuddy import videos
+
+    monkeypatch.setattr(videos, "start_fetching", lambda *_a, **_k: None)  # no downloads from YouTube

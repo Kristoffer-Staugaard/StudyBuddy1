@@ -8,7 +8,9 @@ Nothing false may end up in them, so the rules are enforced here rather than lef
   is refused;
 - a programming course without lectures takes its notes from its exercise sheets, and its
   cheat-sheet rules are Python code (from_sheets);
-- the tutor only adds: it can never change a block you wrote or edited.
+- the tutor only adds: it can never change a block you wrote or edited;
+- a concept can point to the part of a video that shows it, picked from the transcript and
+  checked the same way (the text stays yours: only the link is the tutor's).
 """
 
 import re
@@ -22,15 +24,16 @@ from sqlalchemy.orm import Session, selectinload
 
 import pymupdf
 
-from studybuddy import book_exercises, books, storage, truth_table
+from studybuddy import book_exercises, books, storage, truth_table, videos
 from studybuddy.common import get_or_404
 from studybuddy.db import get_session
-from studybuddy.models import GRADED_KINDS, Course, Exercise, LectureNotes, Material, NoteBlock, Sheet, Topic
+from studybuddy.models import GRADED_KINDS, Course, Exercise, LectureNotes, Material, NoteBlock, Sheet, Topic, Video
 from studybuddy.schemas import (
     CheatSheetTopicOut,
     CourseNotesOut,
     ExerciseNotesOut,
     LectureEntryOut,
+    LectureVideosOut,
     NoteBlockIn,
     NoteBlockOut,
     NoteBlockUpdate,
@@ -38,10 +41,13 @@ from studybuddy.schemas import (
     NoteLectureRef,
     NoteSearchHit,
     NoteSourceOut,
+    NoteVideoOut,
     TopicNotesOut,
     TopicOut,
     TopicSummaryOut,
     TopicUpdate,
+    TranscriptsOut,
+    VideoOut,
 )
 from studybuddy.weeks import monday_of
 
@@ -292,6 +298,69 @@ def record_check(block: NoteBlock, verdict: Literal["checked", "failed"], note: 
     block.check_status, block.check_note, block.checked_at = verdict, note.strip(), _now()
 
 
+# --- Videos -----------------------------------------------------------------------------------
+
+
+def topic_videos(topic: Topic, course_videos: list[Video]) -> list[Video]:
+    """The course's videos on the topic's textbook sections, and those picked for it, in series order."""
+    picked = set(topic.videos)
+    return [v for v in course_videos if v.id in picked or (topic.sections and videos.in_sections(v, topic.sections))]
+
+
+def _course_video(db: Session, course: Course, video_id: int) -> Video:
+    video = db.get(Video, video_id)
+    if video is None or video.course_id != course.id:
+        raise NoteError(f"Video {video_id} isn't one of {course.code}'s videos (find_videos).")
+    return video
+
+
+def set_topic_videos(db: Session, topic: Topic, video_ids: list[int]) -> None:
+    """The videos a topic shows besides those on its sections (replaces the earlier pick)."""
+    for i in video_ids:
+        _course_video(db, topic.course, i)
+    topic.videos = list(dict.fromkeys(video_ids))
+
+
+def set_block_video(db: Session, block: NoteBlock, video_id: int | None, at: int = 0) -> None:
+    """Point a concept to the second of a video where it's shown (None: no video). It waits for a
+    check. Only the link is set: the block's text, also the user's, stays as it is."""
+    if video_id is None:
+        block.video = None
+        return
+    if block.kind != "concept":
+        raise NoteError("Only concepts get a video; cheat-sheet rows stay short.")
+    video = _course_video(db, block.topic.course, video_id)
+    if video.transcript is None:
+        raise NoteError(f"Read the transcript first (video_transcript {video.id}), so the moment is one the video really shows.")
+    if not video.transcript:
+        raise NoteError(f"“{video.title}” has no transcript (no captions), so no moment in it can be checked.")
+    end = video.transcript[-1][0] if video.transcript else 0
+    if at < 0 or at > end + 60:
+        raise NoteError(f"{videos.clock(at)} is past the end of “{video.title}” (the transcript ends at {videos.clock(end)}).")
+    block.video = {"video": video.id, "at": at, "check": "unchecked", "note": ""}
+
+
+def record_video_check(block: NoteBlock, verdict: Literal["checked", "failed"], note: str) -> None:
+    if block.video is None:
+        raise NoteError("This block has no video to check.")
+    if not note.strip():
+        raise NoteError("Say what you checked (what the video shows from that second) or, if it failed, what's wrong.")
+    block.video = {**block.video, "check": verdict, "note": note.strip()}
+
+
+def video_out(video: Video) -> VideoOut:
+    return VideoOut(id=video.id, youtube_id=video.youtube_id, title=video.title, series=video.series, section=video.section)
+
+
+def _block_video(db: Session, b: NoteBlock) -> NoteVideoOut | None:
+    """The part of a video a concept points to; left out once it failed a check."""
+    video = db.get(Video, b.video["video"]) if b.video else None
+    if video is None or b.video.get("check") == "failed":
+        return None
+    at = b.video.get("at") or 0
+    return NoteVideoOut(**video_out(video).model_dump(), at=at, at_label=videos.clock(at), checked=b.video.get("check") == "checked")
+
+
 # --- Lectures and exercises ------------------------------------------------------------------
 
 _GAPS = re.compile(r"\s*\(with gaps to fill in\)\s*$", re.I)
@@ -404,7 +473,7 @@ def _lectures_of(db: Session, topic: Topic) -> list[Material]:
     return sorted((m for m in found if m is not None and m.kind == kind), key=lambda m: (m.week_start, m.title))
 
 
-def _summary(db: Session, topic: Topic, exercises: list[Exercise]) -> dict:
+def _summary(db: Session, topic: Topic, exercises: list[Exercise], course_videos: list[Video]) -> dict:
     tutor = [b for b in topic.blocks if _tutor_open(b)]
     counted = [e for e in exercises if not e.optional and e.status != "skipped"]
     return {
@@ -416,6 +485,7 @@ def _summary(db: Session, topic: Topic, exercises: list[Exercise]) -> dict:
         "to_approve": sum(b.check_status == "checked" and b.approved_at is None for b in tutor),
         "exercises_done": sum(e.status == "done" for e in counted),
         "exercises_total": len(counted),
+        "video_count": len(topic_videos(topic, course_videos)),
     }
 
 
@@ -435,6 +505,7 @@ def block_out(db: Session, b: NoteBlock) -> NoteBlockOut:
         from_lecture=b.from_material.title if b.from_material else None, check_status=b.check_status,
         check_note=b.check_note, truth_table=b.truth_table, truth_table_note=b.truth_table_note,
         approved=b.approved_at is not None or not _tutor_open(b), edited_by_user=b.edited_by_user,
+        video=_block_video(db, b),
     )
 
 
@@ -456,7 +527,9 @@ def course_notes(course_id: int, today: date | None = None, db: Session = Depend
         select(Topic).options(selectinload(Topic.blocks)).where(Topic.course_id == course.id).order_by(Topic.sort)
     ).all()
     exercises = course_exercises(db, course.id)
-    summaries = [TopicSummaryOut(**_summary(db, t, topic_exercises(db, t, exercises))) for t in topics]
+    course_videos = videos.course_videos(db, course.id)
+    summaries = [TopicSummaryOut(**_summary(db, t, topic_exercises(db, t, exercises), course_videos)) for t in topics]
+    video_counts = {s.id: s.video_count for s in summaries}
     db.commit()  # keep the sections looked up in the book
 
     # The lecture list: what each lecture added (and which topics it started), newest first.
@@ -475,10 +548,14 @@ def course_notes(course_id: int, today: date | None = None, db: Session = Depend
             material_id=m.id, title=m.title, week_start=m.week_start, done=m.id in done,
             summary=done[m.id].summary if m.id in done else "",
             added_to=[t.title for t in touched], new_topics=[t.title for t in touched if first_lecture.get(t.id) == m.id],
+            videos=[LectureVideosOut(topic_id=t.id, title=t.title, videos=video_counts[t.id]) for t in touched if video_counts[t.id]],
         ))
+    saved, total = videos.progress(db, course.id)
+    until = videos.blocked_until(db)
     return CourseNotesOut(
         course_id=course.id, from_sheets=from_sheets(db, course), topics=summaries, lectures=entries,
         waiting=sum(t.waiting for t in summaries),
+        transcripts=TranscriptsOut(saved=saved, total=total, blocked_until=until),
     )
 
 
@@ -552,8 +629,10 @@ def get_topic(topic_id: int, db: Session = Depends(get_session)):
     topic = _topic(db, topic_id)
     exercises = topic_exercises(db, topic)
     db.commit()  # keep the sections looked up in the book
+    course_videos = videos.course_videos(db, topic.course_id)
     return TopicOut(
-        **_summary(db, topic, exercises), course_id=topic.course_id, from_sheets=from_sheets(db, topic.course),
+        **_summary(db, topic, exercises, course_videos), course_id=topic.course_id,
+        videos=[video_out(v) for v in topic_videos(topic, course_videos)], from_sheets=from_sheets(db, topic.course),
         edited_by_user=topic.edited_by_user,
         exercises=[NoteExerciseOut(id=e.id, label=e.label, sheet_id=e.sheet_id, status=e.status, confidence=e.confidence, optional=e.optional) for e in exercises],
         note_blocks=[block_out(db, b) for b in topic.blocks],
