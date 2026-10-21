@@ -31,8 +31,63 @@ export interface SemesterSummary {
   start_date: string;
   teaching_end_date: string;
   end_date: string;
+  end_date_estimated: boolean; // a guess until you set it: itslearning's calendar has no exams
   phase: Phase;
   is_current: boolean;
+}
+
+export type Editor = "math" | "python" | "r";
+
+export interface CourseIn {
+  code: string;
+  name: string;
+  ects: number;
+  language: string;
+  color: string;
+  editors: Editor[];
+  exam_format: string;
+  aliases: string[];
+}
+
+export interface SemesterIn {
+  name: string;
+  start_date: string;
+  teaching_end_date: string | null; // null: 14 teaching weeks
+  end_date: string | null; // null: estimated (end of June / January)
+  break_weeks: string[];
+  courses: CourseIn[];
+}
+
+export type SemesterPatch = Partial<Pick<SemesterIn, "name" | "start_date" | "break_weeks">> & {
+  teaching_end_date?: string;
+  end_date?: string;
+};
+
+export interface SuggestedCourse {
+  code: string;
+  other_codes: string[];
+  name: string; // "" when itslearning's title doesn't include it
+  color: string;
+  classes: number;
+  known: Course | null; // the same code in an earlier semester
+}
+
+export interface SemesterSuggestion {
+  slug: string;
+  name: string;
+  term: string; // "forår 27"
+  start_date: string;
+  start_may_be_earlier: boolean;
+  teaching_end_date: string;
+  end_date: string; // estimated
+  break_weeks: string[];
+  courses: SuggestedCourse[];
+}
+
+export interface CalendarCheckItem {
+  id: string;
+  message: string;
+  change: SemesterPatch;
 }
 
 export interface SemesterDetail extends SemesterSummary {
@@ -690,6 +745,18 @@ export const api = {
   semesters: () => request<SemesterSummary[]>("/semesters"),
   currentSemester: () => request<SemesterDetail>("/semesters/current"),
   semester: (slug: string) => request<SemesterDetail>(`/semesters/${slug}`),
+  semesterSuggestion: () => request<SemesterSuggestion>("/semester-setup/suggestion"),
+  createSemester: (body: SemesterIn) => request<SemesterDetail>("/semesters", json("POST", body)),
+  updateSemester: (slug: string, patch: SemesterPatch) => request<SemesterDetail>(`/semesters/${slug}`, json("PATCH", patch)),
+  deleteSemester: (slug: string) => request<void>(`/semesters/${slug}`, { method: "DELETE" }),
+  addCourse: (slug: string, body: CourseIn) => request<Course>(`/semesters/${slug}/courses`, json("POST", body)),
+  updateCourse: (id: number, patch: Partial<Omit<CourseIn, "code">>) => request<Course>(`/courses/${id}`, json("PATCH", patch)),
+  deleteCourse: (id: number) => request<void>(`/courses/${id}`, { method: "DELETE" }),
+  calendarCheck: (slug: string) => request<CalendarCheckItem[]>(`/semesters/${slug}/calendar-check`),
+  applyCalendarItem: (slug: string, id: string) =>
+    request<SemesterDetail>(`/semesters/${slug}/calendar-check/${encodeURIComponent(id)}/apply`, { method: "POST" }),
+  dismissCalendarItem: (slug: string, id: string) =>
+    request<void>(`/semesters/${slug}/calendar-check/${encodeURIComponent(id)}/dismiss`, { method: "POST" }),
 
   materials: (slug: string) => request<Material[]>(`/semesters/${slug}/materials`),
   /** You opened the Library: material added after `new_since` is new (null on the first visit). */

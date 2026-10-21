@@ -15,6 +15,7 @@ import { formatDue } from "../progress/dueDates";
 import { NewSheetDialog } from "../progress/NewSheetDialog";
 import { progressQuery, sheetCounts, sheetsQuery } from "../progress/sheetLogic";
 import { isMissed } from "../progress/TestList";
+import { SemesterNotices } from "../semesters/SemesterNotices";
 
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -44,6 +45,8 @@ export function SemesterDashboard() {
           </p>
         )}
       </header>
+
+      <SemesterNotices sem={sem} />
 
       <WeekCalendar sem={sem} />
 

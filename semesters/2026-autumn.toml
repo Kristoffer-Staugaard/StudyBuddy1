@@ -5,7 +5,7 @@
 slug = "2026-autumn"
 name = "Autumn 2026"
 start_date = 2026-08-31          # Monday of the first teaching week (week 36)
-teaching_end_date = 2026-12-11   # last teaching day (week 50)
+teaching_end_date = 2026-12-18   # last teaching day (week 51)
 end_date = 2027-01-31            # end of the exam period
 break_weeks = [2026-10-12]       # Mondays of weeks without teaching (week 42, fall break)
 

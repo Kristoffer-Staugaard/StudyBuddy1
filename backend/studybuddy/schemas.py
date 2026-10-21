@@ -31,6 +31,121 @@ class CourseOut(BaseModel):
     aliases: list[str]
 
 
+Editor = Literal["math", "python", "r"]
+_COURSE_CODE = r"^[A-Z0-9]{2,16}$"  # "DS820"
+_COLOR = r"^#[0-9a-fA-F]{6}$"
+
+
+class CourseIn(BaseModel):
+    """A course as you enter it: in the app or in a semester TOML file (same rules for both)."""
+
+    model_config = ConfigDict(extra="forbid")  # catch typos in field names
+
+    code: Annotated[str, Field(pattern=_COURSE_CODE)]
+    name: Annotated[str, Field(min_length=1, max_length=128)]
+    ects: Annotated[float, Field(gt=0, le=60)]
+    language: Annotated[str, Field(min_length=1, max_length=16)] = "en"
+    color: Annotated[str, Field(pattern=_COLOR)] = "#6366f1"
+    editors: list[Editor] = []
+    exam_format: Annotated[str, Field(max_length=256)] = ""
+    aliases: list[str] = []
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _upper_code(cls, v):
+        return v.strip().upper() if isinstance(v, str) else v
+
+    @field_validator("name", "exam_format", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("aliases")
+    @classmethod
+    def _tidy_aliases(cls, v: list[str]) -> list[str]:
+        return list(dict.fromkeys(a.strip() for a in v if a.strip()))
+
+
+class CoursePatch(BaseModel):
+    """Change some fields of a course. The code stays: it's how itslearning's classes find it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    ects: Annotated[float, Field(gt=0, le=60)] | None = None
+    language: Annotated[str, Field(min_length=1, max_length=16)] | None = None
+    color: Annotated[str, Field(pattern=_COLOR)] | None = None
+    editors: list[Editor] | None = None
+    exam_format: Annotated[str, Field(max_length=256)] | None = None
+    aliases: list[str] | None = None
+
+    @field_validator("name", "exam_format", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("aliases")
+    @classmethod
+    def _tidy_aliases(cls, v: list[str] | None) -> list[str] | None:
+        return None if v is None else list(dict.fromkeys(a.strip() for a in v if a.strip()))
+
+
+class SemesterIn(BaseModel):
+    """A new semester. Only the name and first teaching week are needed; StudyBuddy estimates the
+    rest (14 teaching weeks; exams to the end of January or June) until you know better."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slug: Annotated[str, Field(pattern=r"^[a-z0-9-]{1,32}$")] | None = None  # from the start date if left out
+    name: Annotated[str, Field(min_length=1, max_length=64)]
+    start_date: date
+    teaching_end_date: date | None = None
+    end_date: date | None = None
+    break_weeks: list[date] = []
+    courses: list[CourseIn] = []
+
+
+class SemesterPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    start_date: date | None = None
+    teaching_end_date: date | None = None
+    end_date: date | None = None  # setting it clears "estimated"
+    break_weeks: list[date] | None = None
+
+
+class SuggestedCourse(BaseModel):
+    code: str
+    other_codes: list[str]  # the same class is often listed under sibling courses' codes too
+    name: str  # "" when itslearning's title doesn't include it
+    color: str
+    classes: int  # how many classes it has in the calendar
+    known: CourseOut | None = None  # the same code in an earlier semester (a retake, or a two-part course)
+
+
+class SemesterSuggestion(BaseModel):
+    """What itslearning's calendar says about a semester that isn't in StudyBuddy yet."""
+
+    slug: str
+    name: str
+    term: str  # as itslearning writes it: "forår 27"
+    start_date: date  # Monday of the first week with classes
+    start_may_be_earlier: bool  # the calendar only reaches ~2 weeks back
+    teaching_end_date: date  # the day of the last class
+    end_date: date  # estimated: exams aren't in the calendar
+    break_weeks: list[date]  # weeks without any class, between the first and the last
+    courses: list[SuggestedCourse]
+
+
+class CalendarCheckItem(BaseModel):
+    """A way the semester disagrees with itslearning's calendar, with the change that fixes it."""
+
+    id: str  # "teaching_end:2026-12-18", "break:2026-10-12", "not_break:…", "start:…"
+    message: str
+    change: SemesterPatch
+
+
 class SemesterSummary(BaseModel):
     id: int
     slug: str
@@ -38,6 +153,7 @@ class SemesterSummary(BaseModel):
     start_date: date
     teaching_end_date: date
     end_date: date
+    end_date_estimated: bool
     phase: Phase
     is_current: bool
 

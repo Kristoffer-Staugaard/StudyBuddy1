@@ -33,6 +33,8 @@ class Semester(Base):
     start_date: Mapped[date]  # Monday of the first teaching week
     teaching_end_date: Mapped[date]  # last teaching day
     end_date: Mapped[date]  # end of the exam period
+    # True while end_date is StudyBuddy's guess (itslearning's calendar has no exams)
+    end_date_estimated: Mapped[bool] = mapped_column(default=False)
     # Mondays of weeks without teaching, stored as ISO strings ("2026-10-12")
     break_weeks: Mapped[list[str]] = mapped_column(JSON, default=list)
 

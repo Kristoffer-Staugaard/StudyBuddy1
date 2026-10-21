@@ -18,19 +18,10 @@ from sqlalchemy.orm import Session
 
 from studybuddy.db import SessionLocal
 from studybuddy.models import Course, Semester
+from studybuddy.schemas import CourseIn
 
 
-class CourseFile(BaseModel):
-    model_config = ConfigDict(extra="forbid")  # catch typos in field names
-
-    code: str
-    name: str
-    ects: float
-    language: str = "en"
-    color: str = "#6366f1"
-    editors: list[str] = []
-    exam_format: str = ""
-    aliases: list[str] = []
+CourseFile = CourseIn  # the same rules as a course entered in the app
 
 
 class SemesterFile(BaseModel):

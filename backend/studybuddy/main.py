@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from studybuddy import answers, api, assistant, backups, book_exercises, claude_chat, claude_settings, find, inbox, jobs, materials, notes, pages, practice, sheets, storage, timetable, todos, videos
+from studybuddy import answers, api, assistant, backups, book_exercises, claude_chat, claude_settings, find, inbox, jobs, materials, notes, pages, practice, semester_setup, sheets, storage, timetable, todos, videos
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
 
@@ -27,6 +27,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="StudyBuddy", lifespan=lifespan)
 app.include_router(api.router, prefix="/api")
+app.include_router(semester_setup.router, prefix="/api")
 app.include_router(materials.router, prefix="/api")
 app.include_router(sheets.router, prefix="/api")
 app.include_router(answers.router, prefix="/api")

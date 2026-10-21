@@ -3,6 +3,8 @@ import { useMatch, useNavigate } from "react-router";
 
 import { api } from "../api";
 
+const MANAGE = "__manage__"; // not a slug: slugs are lower case letters, digits and dashes
+
 export function SemesterSwitcher({ compact = false }: { compact?: boolean }) {
   const match = useMatch("/s/:slug/*");
   const navigate = useNavigate();
@@ -18,7 +20,9 @@ export function SemesterSwitcher({ compact = false }: { compact?: boolean }) {
       <span className={compact ? "sr-only" : "hidden sm:inline text-zinc-400"}>Semester</span>
       <select
         value={selected}
-        onChange={(e) => navigate(`/s/${e.target.value}${section}`)}
+        onChange={(e) =>
+          navigate(e.target.value === MANAGE ? `/s/${selected}/semesters` : `/s/${e.target.value}${section}`)
+        }
         className={`min-w-0 rounded-md border hover:border-zinc-500 border-zinc-700 bg-zinc-900 ${compact ? "max-w-32 px-1.5 py-0.5 text-xs text-zinc-300" : "px-2 py-1"}`}
       >
         {semesters.map((s) => (
@@ -27,6 +31,7 @@ export function SemesterSwitcher({ compact = false }: { compact?: boolean }) {
             {s.is_current && !compact ? " (current)" : ""}
           </option>
         ))}
+        <option value={MANAGE}>Manage semesters…</option>
       </select>
     </label>
   );

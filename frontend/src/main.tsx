@@ -17,6 +17,7 @@ import { PracticePage } from "./pages/PracticePage";
 import { TestsPage } from "./pages/TestsPage";
 import { TopicPage } from "./pages/TopicPage";
 import { SemesterDashboard } from "./pages/SemesterDashboard";
+import { SemestersPage } from "./pages/SemestersPage";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
@@ -41,6 +42,7 @@ const router = createBrowserRouter([
           { path: "s/:slug/notes/cheat-sheet", element: <CheatSheetPage /> },
           { path: "s/:slug/notes/:topicId", element: <TopicPage /> },
           { path: "s/:slug/claude-work", element: <ClaudeWorkPage /> },
+          { path: "s/:slug/semesters", element: <SemestersPage /> },
           // The viewer pulls in PDF.js (~1 MB), so load it only when a PDF is opened.
           {
             path: "s/:slug/w/:sheetId",

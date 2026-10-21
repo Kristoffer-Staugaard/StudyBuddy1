@@ -27,7 +27,7 @@ def _week_out(w: Week) -> WeekOut:
 def _summary_fields(sem: Semester, weeks: list[Week], today: date, is_current: bool) -> dict:
     return dict(
         id=sem.id, slug=sem.slug, name=sem.name, start_date=sem.start_date,
-        teaching_end_date=sem.teaching_end_date, end_date=sem.end_date,
+        teaching_end_date=sem.teaching_end_date, end_date=sem.end_date, end_date_estimated=sem.end_date_estimated,
         phase=semester_phase(sem.start_date, sem.teaching_end_date, sem.end_date, weeks, today),
         is_current=is_current,
     )
