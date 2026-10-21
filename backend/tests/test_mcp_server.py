@@ -593,6 +593,9 @@ async def test_notes_get_videos_per_topic_and_per_concept(api, monkeypatch):
     assert next(b for b in t["note_blocks"] if b["id"] == row)["video"] is None
     entry = next(e for e in notes_page["lectures"] if e["material_id"] == lecture["id"])
     assert entry["videos"] == [{"topic_id": topic_id, "title": "Nested quantifiers", "videos": 2}]
+    library = api.get("/api/semesters/test-sem/lecture-videos").json()
+    assert library == [{"material_id": lecture["id"], "count": 2, "topics": [
+        {"topic_id": topic_id, "title": "Nested quantifiers", "videos": [v for v in t["videos"]]}]}]
 
     async with Client(mcp_server.server) as client:  # a failed moment isn't shown; None removes it
         await client.call_tool("record_video_check", {"block_id": concept, "verdict": "failed", "note": "shown at 0:00 instead"})

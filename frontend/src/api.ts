@@ -506,6 +506,13 @@ export interface NoteBlock {
   video: NoteVideo | null; // concept: the part of a video that shows it
 }
 
+/** A lecture's videos in the Library: those of the topics it added notes to. */
+export interface LectureVideos {
+  material_id: number;
+  count: number; // different videos, over all its topics
+  topics: { topic_id: number; title: string; videos: Video[] }[];
+}
+
 export interface NoteVideo extends Video {
   at: number; // seconds
   at_label: string; // "3:20"
@@ -745,6 +752,7 @@ export const api = {
   courseNotes: (courseId: number) => request<CourseNotes>(`/courses/${courseId}/notes`),
   topic: (id: number) => request<TopicDetail>(`/topics/${id}`),
   exerciseNotes: (exerciseId: number) => request<ExerciseNotes>(`/exercises/${exerciseId}/notes`),
+  lectureVideos: (slug: string) => request<LectureVideos[]>(`/semesters/${slug}/lecture-videos`),
   searchNotes: (courseId: number, q: string) => request<NoteSearchHit[]>(`/courses/${courseId}/notes/search?q=${encodeURIComponent(q)}`),
   courseCheatSheet: (courseId: number) => request<CheatSheetTopic[]>(`/courses/${courseId}/cheat-sheet`),
   updateTopic: (id: number, patch: { title?: string; summary?: string }) => request<TopicDetail>(`/topics/${id}`, json("PATCH", patch)),

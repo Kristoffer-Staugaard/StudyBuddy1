@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 
-import { api, type Course, type Material, type MaterialKind, type MaterialUpdate, type SemesterDetail } from "../api";
+import { api, type Course, type LectureVideos, type Material, type MaterialKind, type MaterialUpdate, type SemesterDetail } from "../api";
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { useConfirm } from "../components/Confirm";
 import { CourseSelect, inputClass, KindSelect, WeekSelect } from "../components/Fields";
@@ -16,6 +16,7 @@ import { useToast } from "../components/Toast";
 import { InboxStrip } from "../inbox/InboxStrip";
 import { KIND_BADGE } from "../labels";
 import { useUpload } from "../upload/UploadProvider";
+import { VideoList, VideoPlayerProvider } from "../workspace/VideoPlayer";
 
 const KIND_SHORT: Record<MaterialKind, string> = {
   lecture: "Lecture",
@@ -42,6 +43,8 @@ export function Library() {
   const [params, setParams] = useSearchParams();
   const semQuery = useQuery({ queryKey: ["semester", slug], queryFn: () => api.semester(slug!) });
   const matQuery = useQuery({ queryKey: ["materials", slug], queryFn: () => api.materials(slug!) });
+  const videosQuery = useQuery({ queryKey: ["lecture-videos", slug], queryFn: () => api.lectureVideos(slug!) });
+  const lectureVideos = new Map((videosQuery.data ?? []).map((v) => [v.material_id, v]));
   // Asked once per visit (it's cached); re-asked now and then while you stay, which keeps the
   // visit going on the server.
   const visit = useQuery({ queryKey: ["library-visit"], queryFn: api.libraryVisit, staleTime: Infinity, refetchInterval: 10 * 60_000 });
@@ -98,7 +101,7 @@ export function Library() {
   };
   const rows = (items: Material[], showWeek = false) =>
     items.map((m) => (
-      <MaterialRow key={m.id} material={m} course={courseById.get(m.course_id)!} sem={sem} isNew={isNew(m)} week={showWeek ? isoWeek(m.week_start) : undefined} />
+      <MaterialRow key={m.id} material={m} course={courseById.get(m.course_id)!} sem={sem} isNew={isNew(m)} week={showWeek ? isoWeek(m.week_start) : undefined} videos={lectureVideos.get(m.id)} />
     ));
 
   return (
@@ -214,9 +217,10 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function MaterialRow(props: { material: Material; course: Course; sem: SemesterDetail; isNew: boolean; week?: number }) {
-  const { material: m, course, sem, isNew, week } = props;
+function MaterialRow(props: { material: Material; course: Course; sem: SemesterDetail; isNew: boolean; week?: number; videos?: LectureVideos }) {
+  const { material: m, course, sem, isNew, week, videos } = props;
   const [editing, setEditing] = useState(false);
+  const [watching, setWatching] = useState(false);
   const location = useLocation(); // the viewer's breadcrumb leads back here, filters and all
   if (editing) return <EditRow material={m} sem={sem} onDone={() => setEditing(false)} />;
 
@@ -232,12 +236,46 @@ function MaterialRow(props: { material: Material; course: Course; sem: SemesterD
         </Link>
         {isNew && <span className="ml-1.5 rounded-full bg-blue-900 px-[7px] py-px text-[11px] font-semibold text-blue-200">NEW</span>}
       </span>
+      {videos && (
+        <button
+          onClick={() => setWatching(!watching)}
+          aria-expanded={watching}
+          className={`rounded-md border px-2 py-px text-[13px] ${watching ? "border-zinc-500 text-white" : "border-zinc-700 text-zinc-300 hover:border-zinc-500"}`}
+        >
+          ▶ {videos.count} video{videos.count === 1 ? "" : "s"}
+        </button>
+      )}
       {week !== undefined && <span className="text-[13px] text-zinc-500">W{week}</span>}
       <span className="text-[13px] text-zinc-500">{m.page_count} p.</span>
       <button onClick={() => setEditing(true)} aria-label={`Edit “${m.title}”`} className="px-1.5 py-0.5 text-[13px] text-zinc-400 hover:text-white">
         Edit
       </button>
+      {videos && watching && <LectureVideoPanel videos={videos} slug={sem.slug} />}
     </li>
+  );
+}
+
+/** Under a lecture's row: the videos of the topics it added notes to, with the player. */
+function LectureVideoPanel({ videos, slug }: { videos: LectureVideos; slug: string }) {
+  const seen = new Set<number>();
+  const all = videos.topics.flatMap((t) => t.videos).filter((v) => !seen.has(v.id) && seen.add(v.id));
+  return (
+    <div className="basis-full pt-1 pb-1">
+      <VideoPlayerProvider>
+        <VideoList title="Videos for this lecture" videos={all} />
+      </VideoPlayerProvider>
+      <p className="mt-1.5 text-[13px] text-zinc-400">
+        From the topics it added notes to:{" "}
+        {videos.topics.map((t, i) => (
+          <span key={t.topic_id}>
+            {i > 0 && ", "}
+            <Link to={`/s/${slug}/notes/${t.topic_id}#videos`} className="text-zinc-300 hover:text-white">
+              {t.title}
+            </Link>
+          </span>
+        ))}
+      </p>
+    </div>
   );
 }
 

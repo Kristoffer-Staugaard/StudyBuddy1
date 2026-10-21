@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, selectinload
 import pymupdf
 
 from studybuddy import book_exercises, books, storage, truth_table, videos
-from studybuddy.common import get_or_404
+from studybuddy.common import get_or_404, get_semester
 from studybuddy.db import get_session
 from studybuddy.models import GRADED_KINDS, Course, Exercise, LectureNotes, Material, NoteBlock, Sheet, Topic, Video
 from studybuddy.schemas import (
@@ -33,6 +33,8 @@ from studybuddy.schemas import (
     CourseNotesOut,
     ExerciseNotesOut,
     LectureEntryOut,
+    LectureTopicVideosOut,
+    LectureVideosDetailOut,
     LectureVideosOut,
     NoteBlockIn,
     NoteBlockOut,
@@ -557,6 +559,29 @@ def course_notes(course_id: int, today: date | None = None, db: Session = Depend
         waiting=sum(t.waiting for t in summaries),
         transcripts=TranscriptsOut(saved=saved, total=total, blocked_until=until),
     )
+
+
+@router.get("/semesters/{slug}/lecture-videos", response_model=list[LectureVideosDetailOut])
+def lecture_videos(slug: str, db: Session = Depends(get_session)):
+    """For the Library: each lecture's videos, those of the topics it added notes to (lectures
+    without notes, or whose topics have no videos, are left out)."""
+    sem = get_semester(db, slug)
+    out = []
+    for course in sem.courses:
+        course_videos = videos.course_videos(db, course.id)
+        if not course_videos:
+            continue
+        topics = db.scalars(select(Topic).options(selectinload(Topic.blocks)).where(Topic.course_id == course.id).order_by(Topic.sort)).all()
+        shown = {t.id: topic_videos(t, course_videos) for t in topics}
+        lectures = sorted({b.from_material_id for t in topics for b in t.blocks if b.from_material_id})
+        for material_id in lectures:
+            touched = [t for t in topics if shown[t.id] and any(b.from_material_id == material_id for b in t.blocks)]
+            if touched:
+                out.append(LectureVideosDetailOut(
+                    material_id=material_id, count=len({v.id for t in touched for v in shown[t.id]}),
+                    topics=[LectureTopicVideosOut(topic_id=t.id, title=t.title, videos=[video_out(v) for v in shown[t.id]]) for t in touched],
+                ))
+    return out
 
 
 @router.get("/courses/{course_id}/cheat-sheet", response_model=list[CheatSheetTopicOut])

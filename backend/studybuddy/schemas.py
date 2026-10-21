@@ -634,6 +634,20 @@ class LectureVideosOut(BaseModel):
     videos: int
 
 
+class LectureTopicVideosOut(BaseModel):
+    topic_id: int
+    title: str
+    videos: list[VideoOut]
+
+
+class LectureVideosDetailOut(BaseModel):
+    """A lecture's videos (Library): those of the topics it added notes to."""
+
+    material_id: int
+    count: int  # different videos, over all its topics
+    topics: list[LectureTopicVideosOut]
+
+
 class LectureEntryOut(BaseModel):
     material_id: int
     title: str
