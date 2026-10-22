@@ -17,7 +17,7 @@ import { NewSheetDialog } from "../progress/NewSheetDialog";
 import { averageNote, averageScore, formatScore } from "../progress/scores";
 import { SheetCard } from "../progress/SheetCard";
 import { isComplete, progressQuery, sheetCounts, sheetsQuery, splitSheetTitle } from "../progress/sheetLogic";
-import { isMissed } from "../progress/TestList";
+import { isMissed, isNotOpen } from "../progress/TestList";
 
 const dayName = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric" });
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
@@ -352,7 +352,7 @@ function Tests({ tests, course, sem, today }: { tests: Deadline[]; course: Cours
               </span>
             ) : (
               <span className={`shrink-0 text-[13px] ${missed ? "font-medium text-rose-400" : "text-zinc-400"}`}>
-                {missed ? "Missed" : formatDue(t.due_at, today)}
+                {missed ? "Missed" : isNotOpen(t, today) ? `Opens ${formatDue(t.opens_at!, today)}` : formatDue(t.due_at, today)}
               </span>
             )}
           </Link>

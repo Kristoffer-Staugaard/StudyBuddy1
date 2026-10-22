@@ -8,15 +8,26 @@ import { Link } from "react-router";
 
 import { api, type Course, type Deadline, type SheetUpdate } from "../api";
 import { parseDate } from "../dates";
-import { formatDue } from "./dueDates";
+import { formatDayTime, formatDue } from "./dueDates";
 import { formatScore } from "./scores";
+
+/** Now, as the backend counts it (with ?today=: the start of that day). */
+function nowFor(today: string): Date {
+  const now = new Date();
+  const realToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  return today === realToday ? now : parseDate(today);
+}
 
 /** Past its deadline and not done, as the backend counts it (with ?today=: from the start of that day). */
 export function isMissed(test: Pick<Deadline, "status" | "due_at">, today: string): boolean {
   if (test.status === "done" || test.status === "skipped") return false;
-  const now = new Date();
-  const realToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  return new Date(test.due_at) < (today === realToday ? now : parseDate(today));
+  return new Date(test.due_at) < nowFor(today);
+}
+
+/** Not done and not open on itslearning yet. */
+export function isNotOpen(test: Pick<Deadline, "status" | "opens_at">, today: string): boolean {
+  if (test.status === "done" || test.status === "skipped" || !test.opens_at) return false;
+  return new Date(test.opens_at) > nowFor(today);
 }
 
 interface Props {
@@ -42,6 +53,7 @@ function TestCard({ test: t, course, slug, today }: { test: Deadline; course?: C
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const missed = isMissed(t, today);
+  const notOpen = isNotOpen(t, today);
   const finished = t.status === "done" || t.status === "skipped";
   const score = formatScore(t);
 
@@ -70,10 +82,20 @@ function TestCard({ test: t, course, slug, today }: { test: Deadline; course?: C
           {t.title}
           {t.weight_pct != null && <span className="ml-2 text-[13px] font-normal text-zinc-400">{t.weight_pct}% of the grade</span>}
         </Link>
-        <span className={`text-sm ${missed ? "font-medium text-rose-400" : "text-zinc-400"}`}>
-          {missed ? "Missed: " : "Deadline "}
-          {formatDue(t.due_at, today)}
-        </span>
+        {notOpen ? (
+          <span className="text-sm text-zinc-500">
+            Not open yet · opens {formatDue(t.opens_at!, today)} · deadline {formatDayTime(t.due_at)}
+          </span>
+        ) : t.opens_at && !missed && !finished ? (
+          <span className="text-sm text-zinc-400">
+            <span className="font-medium text-emerald-400">Open now</span> · deadline {formatDue(t.due_at, today)}
+          </span>
+        ) : (
+          <span className={`text-sm ${missed ? "font-medium text-rose-400" : "text-zinc-400"}`}>
+            {missed ? "Missed: " : "Deadline "}
+            {formatDue(t.due_at, today)}
+          </span>
+        )}
         {t.status === "done" ? (
           <span className="text-sm text-emerald-400">✓ Done{score && ` · ${score}`}</span>
         ) : t.status === "skipped" ? (

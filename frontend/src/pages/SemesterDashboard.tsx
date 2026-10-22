@@ -14,7 +14,7 @@ import { STATE_STYLE, stateLabel } from "../labels";
 import { formatDue } from "../progress/dueDates";
 import { NewSheetDialog } from "../progress/NewSheetDialog";
 import { progressQuery, sheetCounts, sheetsQuery } from "../progress/sheetLogic";
-import { isMissed } from "../progress/TestList";
+import { isMissed, isNotOpen } from "../progress/TestList";
 import { SemesterNotices } from "../semesters/SemesterNotices";
 
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
@@ -323,6 +323,7 @@ function TestsCard({ sem }: { sem: SemesterDetail }) {
     >
       {[...open, ...recent].map((d) => {
         const missed = d.test && progress && isMissed(d, progress.today);
+        const notOpen = d.test && progress && isNotOpen(d, progress.today);
         return (
           <Link key={d.sheet_id} to={d.test ? `/s/${sem.slug}/w/${d.sheet_id}` : `/s/${sem.slug}/c/${courses.get(d.course_id)?.code}`} className="-mx-2 -my-1 flex flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-zinc-800/60">
             <span className="flex justify-between gap-3">
@@ -334,7 +335,7 @@ function TestsCard({ sem }: { sem: SemesterDetail }) {
             {!finished(d) && progress && (
               <span className={`text-xs ${missed ? "font-medium text-rose-400" : "text-zinc-400"}`}>
                 {missed ? "Missed: " : d.test ? "Test · " : "Hand-in · "}
-                {formatDue(d.due_at, progress.today)}
+                {notOpen ? `opens ${formatDue(d.opens_at!, progress.today)}` : formatDue(d.due_at, progress.today)}
               </span>
             )}
           </Link>

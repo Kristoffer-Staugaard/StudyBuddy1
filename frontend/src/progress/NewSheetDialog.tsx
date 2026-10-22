@@ -22,6 +22,7 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
   const [title, setTitle] = useState("");
   const [week, setWeek] = useState<string | null>(sem.current_week?.start ?? null);
   const [due, setDue] = useState("");
+  const [opens, setOpens] = useState("");
   const [weight, setWeight] = useState("");
   const [policy, setPolicy] = useState<AiPolicy>("hints_only");
   const queryClient = useQueryClient();
@@ -34,7 +35,7 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
         title: title.trim(),
         kind,
         ...(dated
-          ? { due_at: due, weight_pct: weight ? Number(weight) : null, ai_policy: policy }
+          ? { due_at: due, ...(kind === "test" && opens ? { opens_at: opens } : {}), weight_pct: weight ? Number(weight) : null, ai_policy: policy }
           : { week_start: week! }),
       }),
     onSuccess: async (sheet) => {
@@ -54,7 +55,8 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
   }, [onClose]);
 
   const dated = kind === "graded" || kind === "test";
-  const valid = courseId !== null && title.trim() && (dated ? due : week);
+  const opensTooLate = kind === "test" && opens !== "" && due !== "" && opens >= due;
+  const valid = courseId !== null && title.trim() && (dated ? due : week) && !opensTooLate;
 
   return (
     <div
@@ -108,11 +110,24 @@ export function NewSheetDialog({ sem, courseId: fixedCourse, kind: initialKind, 
           />
         </Labelled>
 
-        {dated ? (
-          <div className="grid gap-3 sm:grid-cols-[1.5fr_0.7fr_1fr]">
-            <Labelled label={kind === "test" ? "Deadline" : "Due"}>
+        {kind === "test" && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Labelled label="Opens (optional)">
+              <input type="datetime-local" value={opens} onChange={(e) => setOpens(e.target.value)} className={inputClass} />
+            </Labelled>
+            <Labelled label="Deadline">
               <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={inputClass} />
             </Labelled>
+            {opensTooLate && <p className="text-sm text-rose-400 sm:col-span-2">It has to open before its deadline.</p>}
+          </div>
+        )}
+        {dated ? (
+          <div className={`grid gap-3 ${kind === "test" ? "sm:grid-cols-[0.7fr_1fr]" : "sm:grid-cols-[1.5fr_0.7fr_1fr]"}`}>
+            {kind !== "test" && (
+              <Labelled label="Due">
+                <input type="datetime-local" value={due} onChange={(e) => setDue(e.target.value)} className={inputClass} />
+              </Labelled>
+            )}
             <Labelled label="Weight %">
               <input type="number" min={0} max={100} value={weight} onChange={(e) => setWeight(e.target.value)} className={inputClass} />
             </Labelled>

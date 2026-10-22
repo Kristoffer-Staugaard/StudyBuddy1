@@ -44,6 +44,14 @@ from studybuddy.weeks import monday_of, week_containing
 router = APIRouter()
 
 
+def check_opens(kind: str, opens_at: datetime, due_at: datetime | None) -> None:
+    """Only a test has an opening time, and it opens before its deadline."""
+    if kind != "test":
+        raise HTTPException(422, "Only a test has an opening time.")
+    if due_at is not None and opens_at >= due_at:
+        raise HTTPException(422, "A test has to open before its deadline.")
+
+
 # --- Keeping sheets in sync with library PDFs ----------------------------------------------
 
 
@@ -116,6 +124,8 @@ def create_sheet(body: SheetCreate, db: Session = Depends(get_session)):
         raise HTTPException(422, "Practice sets are made on the Practice page.")
     if body.kind in GRADED_KINDS and body.due_at is None:
         raise HTTPException(422, "A graded item needs a due date.")
+    if body.opens_at is not None:
+        check_opens(body.kind, body.opens_at, body.due_at)
     week_start = body.week_start or (monday_of(body.due_at.date()) if body.due_at else None)
     if week_start is None:
         raise HTTPException(422, "Choose the week this sheet belongs to.")
@@ -126,6 +136,7 @@ def create_sheet(body: SheetCreate, db: Session = Depends(get_session)):
         kind=body.kind,
         week_start=week_start,
         due_at=body.due_at,
+        opens_at=body.opens_at,
         weight_pct=body.weight_pct,
         ai_policy=body.ai_policy or ("hints_only" if body.kind in GRADED_KINDS else "full"),
     )
@@ -157,6 +168,8 @@ def update_sheet(sheet_id: int, body: SheetUpdate, db: Session = Depends(get_ses
         if "test" in (body.kind, sheet.kind) and ({body.kind, sheet.kind} != {"graded", "test"} or sheet.material is not None):
             raise HTTPException(409, "Only graded work without a PDF can become a test, or the other way round.")
         sheet.kind = body.kind
+        if body.kind != "test":
+            sheet.opens_at = None
         if body.kind in GRADED_KINDS and sheet.ai_policy == "full":
             sheet.ai_policy = "hints_only"
         if sheet.material is not None:
@@ -168,6 +181,10 @@ def update_sheet(sheet_id: int, body: SheetUpdate, db: Session = Depends(get_ses
         if sheet.kind == "test":  # a test sits in the week of its deadline
             check_week(sheet.course, monday_of(body.due_at.date()))
             sheet.week_start = monday_of(body.due_at.date())
+    if "opens_at" in fields:
+        sheet.opens_at = body.opens_at
+    if sheet.opens_at is not None and {"opens_at", "due_at", "kind"} & fields:
+        check_opens(sheet.kind, sheet.opens_at, sheet.due_at)
     if "weight_pct" in fields:
         sheet.weight_pct = body.weight_pct
     if body.ai_policy:
@@ -337,7 +354,7 @@ def semester_progress(slug: str, today: date | None = None, db: Session = Depend
         counted = [e for e in s.exercises if e.status != "skipped"]
         return DeadlineOut(
             sheet_id=s.id, course_id=s.course_id, material_id=s.material_id, title=s.title,
-            due_at=s.due_at, weight_pct=s.weight_pct, status=s.status, ai_policy=s.ai_policy,
+            due_at=s.due_at, opens_at=s.opens_at, weight_pct=s.weight_pct, status=s.status, ai_policy=s.ai_policy,
             exercises_total=len(counted), exercises_done=sum(e.status == "done" for e in counted),
             score=s.score, score_max=s.score_max,
         )

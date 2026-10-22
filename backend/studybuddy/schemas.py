@@ -267,6 +267,7 @@ class SheetOut(BaseModel):
     status: Status
     confidence: Confidence | None
     due_at: datetime | None
+    opens_at: datetime | None  # tests: when it opens
     weight_pct: float | None
     ai_policy: AiPolicy
     book_id: int | None  # the textbook its exercises come from
@@ -285,6 +286,7 @@ class SheetCreate(BaseModel):
     kind: SheetKind = "exercise"
     week_start: date | None = None  # required for exercise sheets; graded ones use the due date's week
     due_at: datetime | None = None
+    opens_at: datetime | None = None  # tests only; null clears it
     weight_pct: float | None = Field(default=None, ge=0, le=100)
     ai_policy: AiPolicy | None = None
 
@@ -296,6 +298,7 @@ class SheetUpdate(BaseModel):
     status: Status | None = None
     confidence: Confidence | None = None
     due_at: datetime | None = None
+    opens_at: datetime | None = None  # tests only; null clears it
     weight_pct: float | None = Field(default=None, ge=0, le=100)
     ai_policy: AiPolicy | None = None
     book_id: int | None = None  # a reading of the same course; null: exercises are on the sheet
@@ -452,6 +455,7 @@ class DeadlineOut(BaseModel):
     material_id: int | None
     title: str
     due_at: datetime
+    opens_at: datetime | None
     weight_pct: float | None
     status: Status
     ai_policy: AiPolicy

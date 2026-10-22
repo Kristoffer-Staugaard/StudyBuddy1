@@ -141,3 +141,28 @@ async def test_the_tutor_keeps_to_a_tests_ai_rule(client):
     assert "NO AI" in secret and "Secret question" not in secret
     assert "TEST due" in listing
     assert "Tests on itslearning, not done yet" in overview and "Mandatory Test 1" in overview and "AI: NO AI" in overview
+
+
+def test_a_test_can_have_an_opening_time(client):
+    t = new_test(client, opens_at="2026-09-08T09:00:00")
+    assert t["opens_at"] == "2026-09-08T09:00:00"
+    assert progress(client, "2026-09-07")["tests"][0]["opens_at"] == "2026-09-08T09:00:00"
+
+    # It opens before its deadline, whichever one changes.
+    assert client.patch(f"/api/sheets/{t['id']}", json={"opens_at": "2026-09-11T09:00:00"}).status_code == 422
+    assert client.patch(f"/api/sheets/{t['id']}", json={"due_at": "2026-09-08T08:00:00"}).status_code == 422
+    assert new_test_status(client, opens_at="2026-09-10T23:59:00") == 422
+    # Optional, and cleared with null.
+    assert client.patch(f"/api/sheets/{t['id']}", json={"opens_at": None}).json()["opens_at"] is None
+    assert new_test(client)["opens_at"] is None
+
+    # Only tests have one; a test that becomes a hand-in loses it.
+    hand_in = {"course_id": course_id(client), "title": "Hand-in 1", "kind": "graded", "due_at": "2026-09-10T23:59:00"}
+    assert client.post("/api/sheets", json={**hand_in, "opens_at": "2026-09-08T09:00:00"}).status_code == 422
+    client.patch(f"/api/sheets/{t['id']}", json={"opens_at": "2026-09-08T09:00:00"})
+    assert client.patch(f"/api/sheets/{t['id']}", json={"kind": "graded"}).json()["opens_at"] is None
+
+
+def new_test_status(client, **extra):
+    body = {"course_id": course_id(client), "title": "Test", "kind": "test", "due_at": "2026-09-10T23:59:00", **extra}
+    return client.post("/api/sheets", json=body).status_code

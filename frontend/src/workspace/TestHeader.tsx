@@ -9,10 +9,10 @@ import { api, type AiPolicy, type Course, type Sheet, type SheetUpdate } from ".
 import { Breadcrumbs } from "../components/Breadcrumbs";
 import { useConfirm } from "../components/Confirm";
 import { inputClass } from "../components/Fields";
-import { formatDue, toLocalInput } from "../progress/dueDates";
+import { formatDayTime, formatDue, toLocalInput } from "../progress/dueDates";
 import { AI_POLICY_LABEL } from "../progress/SheetCard";
 import { formatScore } from "../progress/scores";
-import { isMissed } from "../progress/TestList";
+import { isMissed, isNotOpen } from "../progress/TestList";
 
 export function TestHeader({ test, course, slug, today }: { test: Sheet; course: Course | null; slug: string; today: string }) {
   const queryClient = useQueryClient();
@@ -45,6 +45,7 @@ export function TestHeader({ test, course, slug, today }: { test: Sheet; course:
 
   const done = test.status === "done";
   const missed = test.due_at !== null && isMissed({ status: test.status, due_at: test.due_at }, today);
+  const notOpen = isNotOpen(test, today);
 
   return (
     <header className="space-y-2">
@@ -60,7 +61,15 @@ export function TestHeader({ test, course, slug, today }: { test: Sheet; course:
               {test.weight_pct != null && ` · ${test.weight_pct}% of grade`} · AI tutor: {AI_POLICY_LABEL[test.ai_policy]}
               {done && formatScore(test) && ` · score ${formatScore(test)}`}
             </p>
-            {test.due_at && (
+            {test.due_at && notOpen ? (
+              <p className="text-sm text-zinc-400">
+                Not open yet · opens {formatDue(test.opens_at!, today)} · deadline {formatDayTime(test.due_at)}
+              </p>
+            ) : test.due_at && test.opens_at && !done && !missed ? (
+              <p className="text-sm text-zinc-300">
+                <span className="font-medium text-emerald-400">Open now</span> · deadline {formatDue(test.due_at, today)}
+              </p>
+            ) : test.due_at && (
               <p className={`text-sm ${done ? "text-zinc-500" : missed ? "font-medium text-rose-400" : "text-zinc-300"}`}>
                 {missed ? "Missed the deadline: " : "Deadline: "}
                 {formatDue(test.due_at, today)}
@@ -96,7 +105,9 @@ export function TestHeader({ test, course, slug, today }: { test: Sheet; course:
 
 function EditTest({ test, onCancel, onSave }: { test: Sheet; onCancel: () => void; onSave: (patch: SheetUpdate) => void }) {
   const [title, setTitle] = useState(test.title);
+  const [opens, setOpens] = useState(test.opens_at ? toLocalInput(test.opens_at) : "");
   const [due, setDue] = useState(test.due_at ? toLocalInput(test.due_at) : "");
+  const opensTooLate = opens !== "" && due !== "" && opens >= due;
   const [weight, setWeight] = useState(test.weight_pct?.toString() ?? "");
   const [policy, setPolicy] = useState<AiPolicy>(test.ai_policy);
   return (
@@ -104,11 +115,14 @@ function EditTest({ test, onCancel, onSave }: { test: Sheet; onCancel: () => voi
       className="grid gap-2 rounded-lg p-3 sm:grid-cols-2 bg-zinc-900"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ title: title.trim(), due_at: due, weight_pct: weight ? Number(weight) : null, ai_policy: policy });
+        onSave({ title: title.trim(), opens_at: opens || null, due_at: due, weight_pct: weight ? Number(weight) : null, ai_policy: policy });
       }}
     >
       <Field label="Title" wide>
         <input className={inputClass} value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+      </Field>
+      <Field label="Opens (optional)">
+        <input type="datetime-local" className={inputClass} value={opens} onChange={(e) => setOpens(e.target.value)} />
       </Field>
       <Field label="Deadline">
         <input type="datetime-local" className={inputClass} value={due} onChange={(e) => setDue(e.target.value)} />
@@ -116,7 +130,7 @@ function EditTest({ test, onCancel, onSave }: { test: Sheet; onCancel: () => voi
       <Field label="Weight %">
         <input type="number" min={0} max={100} className={inputClass} value={weight} onChange={(e) => setWeight(e.target.value)} />
       </Field>
-      <Field label="AI tutor" wide>
+      <Field label="AI tutor">
         <select className={inputClass} value={policy} onChange={(e) => setPolicy(e.target.value as AiPolicy)}>
           {Object.entries(AI_POLICY_LABEL).map(([k, v]) => (
             <option key={k} value={k}>
@@ -125,11 +139,12 @@ function EditTest({ test, onCancel, onSave }: { test: Sheet; onCancel: () => voi
           ))}
         </select>
       </Field>
+      {opensTooLate && <p className="text-xs text-rose-400 sm:col-span-2">It has to open before its deadline.</p>}
       <div className="flex justify-end gap-1 sm:col-span-2">
         <button type="button" onClick={onCancel} className="rounded-md px-3 py-1.5 text-sm hover:bg-zinc-800">
           Cancel
         </button>
-        <button type="submit" disabled={!title.trim() || !due} className="rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white">
+        <button type="submit" disabled={!title.trim() || !due || opensTooLate} className="rounded-lg px-3 py-1.5 text-sm font-medium disabled:opacity-40 bg-zinc-100 text-zinc-950 enabled:hover:bg-white">
           Save
         </button>
       </div>

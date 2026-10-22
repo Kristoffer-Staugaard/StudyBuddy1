@@ -127,6 +127,7 @@ class Sheet(Base):
     status: Mapped[str] = mapped_column(String(16), default="not_started")  # Status
     confidence: Mapped[str | None] = mapped_column(String(16))  # Confidence
     due_at: Mapped[datetime | None]  # graded only; local time
+    opens_at: Mapped[datetime | None]  # tests: when it opens on itslearning (optional); local time
     weight_pct: Mapped[float | None]  # share of the course grade, graded only
     ai_policy: Mapped[str] = mapped_column(String(16), default="full")  # AiPolicy, used by the tutor
     # The textbook its exercises come from ("1.1.13aceg" = Rosen §1.1 exercise 13), shown in the

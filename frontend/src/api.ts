@@ -235,6 +235,7 @@ export interface Sheet {
   status: Status; // used while not split into exercises; for graded: done = handed in
   confidence: Confidence | null;
   due_at: string | null; // local time, "2026-10-09T23:59:00"
+  opens_at: string | null; // tests: when it opens on itslearning (optional), local time
   weight_pct: number | null;
   ai_policy: AiPolicy;
   book_id: number | null; // the textbook its exercises come from ("1.1.13aceg" = Rosen §1.1 ex. 13)
@@ -251,6 +252,7 @@ export interface SheetCreate {
   kind: SheetKind;
   week_start?: string;
   due_at?: string;
+  opens_at?: string | null;
   weight_pct?: number | null;
   ai_policy?: AiPolicy;
 }
@@ -258,7 +260,7 @@ export interface SheetCreate {
 export type SheetUpdate = Partial<
   Pick<
     Sheet,
-    "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "weight_pct" | "ai_policy" | "book_id" | "score" | "score_max"
+    "title" | "week_start" | "kind" | "status" | "confidence" | "due_at" | "opens_at" | "weight_pct" | "ai_policy" | "book_id" | "score" | "score_max"
   >
 >;
 export type ExerciseUpdate = Partial<Pick<Exercise, "label" | "effort" | "optional" | "status" | "confidence" | "prompt_md">>;
@@ -302,6 +304,7 @@ export interface Deadline {
   material_id: number | null;
   title: string;
   due_at: string;
+  opens_at: string | null; // tests only
   weight_pct: number | null;
   status: Status;
   ai_policy: AiPolicy;

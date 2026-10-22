@@ -19,6 +19,9 @@ export function relativeDays(days: number): string {
   return days > 0 ? `in ${days} days` : `${-days} days ago`;
 }
 
+/** "Fri 9 Oct, 23:59" */
+export const formatDayTime = (at: string) => dayTime.format(new Date(at));
+
 /** "Fri 9 Oct, 23:59 (in 4 days)" */
 export function formatDue(dueAt: string, today: string): string {
   return `${dayTime.format(new Date(dueAt))} (${relativeDays(daysUntil(dueAt, today))})`;

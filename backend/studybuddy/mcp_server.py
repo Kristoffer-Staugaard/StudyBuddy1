@@ -240,7 +240,8 @@ def overview() -> str:
                 c = next(c for c in sem.courses if c.id == d.course_id)
                 policy = {"no_ai": "NO AI", "hints_only": "hints only", "full": "full help"}[d.ai_policy]
                 late = " — PAST THE DEADLINE" if d.due_at.date() < today else ""
-                lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy}){late}")
+                opens = f", opens {d.opens_at:%a %-d %b %H:%M}" if d.opens_at and d.opens_at.date() >= today else ""
+                lines.append(f"- {d.due_at:%a %-d %b %H:%M}: {c.code} {d.title} (sheet {d.sheet_id}, AI: {policy}{opens}){late}")
         open_deadlines = [d for d in p.deadlines if d.status != "done" and d.due_at.date() >= today]
         if open_deadlines:
             lines += ["", "Upcoming deadlines:"]
@@ -295,7 +296,8 @@ def list_sheets(course: str, which: Literal["open", "all"] = "open") -> str:
             if which == "open" and finished:
                 continue
             progress = f"{done}/{len(counted)} exercises done" if s.exercises else ("done" if s.status == "done" else "not split into exercises")
-            graded = f", {'TEST' if s.kind == 'test' else 'GRADED'} due {s.due_at:%-d %b %H:%M}" if s.kind in GRADED_KINDS and s.due_at else ""
+            opens = f" opens {s.opens_at:%-d %b %H:%M}," if s.opens_at else ""
+            graded = f", {'TEST' if s.kind == 'test' else 'GRADED'}{opens} due {s.due_at:%-d %b %H:%M}" if s.kind in GRADED_KINDS and s.due_at else ""
             lines.append(f"- sheet {s.id}: “{s.title}”, {_week(c.semester, s.week_start)}, {progress}{graded}")
         if len(lines) == 1:
             lines.append("(nothing open)" if which == "open" else "(no sheets)")
