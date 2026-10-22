@@ -78,14 +78,9 @@ export function WeekCalendar({ sem }: { sem: SemesterDetail }) {
 
   return (
     <section aria-label="Week" className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-900 p-4">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-semibold">
-          {heading} <span className="font-normal text-zinc-400">· {range}</span>
-        </h2>
-        <span className="text-xs text-zinc-500">
-          <span className="mr-1 inline-block h-0.5 w-2.5 bg-sky-300 align-middle" /> now · outlined: next class · pick a week below
-        </span>
-      </div>
+      <h2 className="font-semibold">
+        {heading} <span className="font-normal text-zinc-400">· {range}</span>
+      </h2>
 
       <WeekPicker weeks={sem.weeks} today={sem.today} selected={monday} onPick={setMonday} />
 
