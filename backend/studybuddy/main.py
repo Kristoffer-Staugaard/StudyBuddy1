@@ -22,6 +22,7 @@ async def lifespan(_app: FastAPI):
         jobs.mark_interrupted(db)  # a job cut off by a restart
     backups.start_schedule()  # a backup if the last is a day old, checked hourly
     videos.start_fetching(SessionLocal)  # missing video transcripts, one a minute
+    jobs.start_auto_continue()  # Claude's jobs paused at the session limit continue after it resets
     yield
 
 

@@ -690,12 +690,14 @@ export interface ClaudeJob {
   id: number;
   kind: "split_sheets" | "import_inbox" | "notes" | "process";
   title: string;
-  status: "running" | "done" | "failed" | "stopped";
+  status: "running" | "paused" | "done" | "failed" | "stopped"; // paused: at Claude's session limit
   steps: JobStep[];
   summary: string; // Claude's report (Markdown)
   error: string | null;
   started_at: string;
   finished_at: string | null;
+  resume_at: string | null; // paused: when it continues by itself
+  paused_stage_label: string | null; // paused: the stage it continues from
 }
 
 /** How much work waits for each job. */
@@ -801,6 +803,7 @@ export const api = {
   jobsWaiting: () => request<JobsWaiting>("/jobs/waiting"),
   startJob: (kind: ClaudeJob["kind"]) => request<ClaudeJob>("/jobs", json("POST", { kind })),
   stopJob: (id: number) => request<ClaudeJob>(`/jobs/${id}/stop`, { method: "POST" }),
+  continueJob: (id: number) => request<ClaudeJob>(`/jobs/${id}/continue`, { method: "POST" }),
   todos: () => request<Todo[]>("/todos"),
   createTodo: (text: string) => request<Todo>("/todos", json("POST", { text })),
   updateTodo: (id: number, patch: Partial<Omit<Todo, "id">>) => request<Todo>(`/todos/${id}`, json("PATCH", patch)),

@@ -13,3 +13,6 @@ def no_outside_world(monkeypatch):
     from studybuddy import videos
 
     monkeypatch.setattr(videos, "start_fetching", lambda *_a, **_k: None)  # no downloads from YouTube
+    from studybuddy import jobs
+
+    monkeypatch.setattr(jobs, "start_auto_continue", lambda *_a, **_k: None)  # no continuing real paused jobs

@@ -6,14 +6,21 @@ One job at a time. A job is one or more stages, each its own `claude -p` session
 prompt (so the notes are checked by a Claude that didn't write them); a stage with nothing waiting
 is skipped. Each step is saved as it happens, so the app can show the log live. If StudyBuddy restarts mid-job, the job is marked as
 stopped at the next start.
+
+When Claude hits your plan's session limit ("You've hit your session limit · resets 5:10am
+(Europe/Copenhagen)"), the job is paused, not failed: it continues by itself a couple of minutes
+after the reset, from the stage that stopped. That's safe because a stage only does what is still
+waiting, and everything Claude did before the limit was saved as it went.
 """
 
 import asyncio
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
@@ -156,6 +163,48 @@ JOBS: dict[str, tuple[str, list[str]]] = {
 }
 
 
+# --- The session limit -----------------------------------------------------------------------
+
+_LIMIT = re.compile(r"\b(?:hit|reached)\s+your\s+(?:\w+\s+)?limit\b", re.I)
+_RESETS = re.compile(
+    r"resets\s+(?:(?P<month>[A-Z][a-z]{2})[a-z]*\s+(?P<day>\d{1,2}),?\s+(?:at\s+)?)?"
+    r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>am|pm)\s*(?:\((?P<tz>[^)]+)\))?",
+    re.I,
+)
+_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+RESUME_AFTER_RESET = timedelta(minutes=2)  # a little slack: the reset isn't to the second
+RETRY_UNREADABLE = timedelta(hours=1)  # a limit message without a time we can read
+
+
+def is_session_limit(report: str) -> bool:
+    return bool(_LIMIT.search(report))
+
+
+def reset_time(report: str, now: datetime) -> datetime | None:
+    """When the limit resets, from Claude Code's message, as aware local time: the next 5:10 am
+    after `now` ("resets 5:10am"), or that day ("resets Oct 24, 9am"). None if there's no time."""
+    m = _RESETS.search(report)
+    if m is None:
+        return None
+    try:
+        tz = ZoneInfo(m["tz"].strip()) if m["tz"] else ZoneInfo(settings.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        tz = ZoneInfo(settings.timezone)
+    hour = int(m["hour"]) % 12 + (12 if m["ampm"].lower() == "pm" else 0)
+    minute = int(m["minute"] or 0)
+    local_now = now.astimezone(tz)
+    if m["month"]:
+        month = _MONTHS.index(m["month"][:3].lower()) + 1
+        when = datetime(local_now.year, month, int(m["day"]), hour, minute, tzinfo=tz)
+        return when if when > local_now - timedelta(days=180) else when.replace(year=local_now.year + 1)
+    when = local_now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return when if when > local_now else when + timedelta(days=1)
+
+
+def _utc_naive(dt: datetime) -> datetime:
+    return dt.astimezone(UTC).replace(tzinfo=None)  # how SQLite keeps times here
+
+
 class JobStep(BaseModel):
     at: datetime
     kind: Literal["stage", "tool", "result", "text"]  # stage: a new part of the job begins (name: its label)
@@ -173,8 +222,10 @@ class JobOut(BaseModel):
     error: str | None
     started_at: datetime
     finished_at: datetime | None
+    resume_at: datetime | None  # paused: when it continues by itself
+    paused_stage_label: str | None  # paused: the stage it continues from ("Check new notes")
 
-    @field_validator("started_at", "finished_at")
+    @field_validator("started_at", "finished_at", "resume_at")
     @classmethod
     def _assume_utc(cls, v: datetime | None) -> datetime | None:
         return v if v is None or v.tzinfo else v.replace(tzinfo=UTC)  # SQLite drops the timezone
@@ -199,7 +250,8 @@ def out(job: ClaudeJob) -> JobOut:
     return JobOut(
         id=job.id, kind=job.kind, title=JOBS.get(job.kind, (job.kind,))[0], status=job.status,
         steps=[JobStep(**s) for s in job.steps or []], summary=job.summary, error=job.error,
-        started_at=job.started_at, finished_at=job.finished_at,
+        started_at=job.started_at, finished_at=job.finished_at, resume_at=job.resume_at,
+        paused_stage_label=STAGES[job.paused_stage].label if job.paused_stage in STAGES else None,
     )
 
 
@@ -282,12 +334,15 @@ async def _claude(job_id: int, prompt: str, add_steps: Callable[[list[dict]], No
     return False, str(result.get("result") or err[-800:] or f"Claude Code stopped (exit code {proc.returncode}).")
 
 
-async def run(job_id: int) -> None:
-    """Do the job, stage by stage (each a fresh Claude Code session), every step saved as it comes."""
+async def run(job_id: int, from_stage: str | None = None) -> None:
+    """Do the job, stage by stage (each a fresh Claude Code session), every step saved as it comes.
+    `from_stage`: continue a paused job there; the report so far is kept above the new one."""
     with session_factory() as db:
         job = db.get(ClaudeJob, job_id)
         assert job is not None
-        _title, stages = JOBS[job.kind]
+        _title, all_stages = JOBS[job.kind]
+        stages = all_stages[all_stages.index(from_stage):] if from_stage in all_stages else all_stages
+        before = job.summary if from_stage else ""
 
         def save(**changes):
             for k, v in changes.items():
@@ -298,7 +353,8 @@ async def run(job_id: int) -> None:
             save(steps=[*job.steps, *new])
 
         def combined(reports: list[tuple[str, str]]) -> str:
-            return reports[0][1] if len(stages) == 1 and reports else "\n\n".join(f"### {label}\n{text}" for label, text in reports)
+            now = reports[0][1] if len(all_stages) == 1 and reports else "\n\n".join(f"### {label}\n{text}" for label, text in reports)
+            return "\n\n".join(part for part in (before, now) if part)
 
         reports: list[tuple[str, str]] = []
         try:
@@ -316,6 +372,15 @@ async def run(job_id: int) -> None:
                 ok, report = await _claude(job_id, stage.prompt(), add_steps)
                 db.refresh(job)
                 if job.status == "stopped":
+                    return
+                if not ok and is_session_limit(report):
+                    now_utc = datetime.now(UTC)
+                    reset = reset_time(report, now_utc)
+                    resume = reset + RESUME_AFTER_RESET if reset else now_utc + RETRY_UNREADABLE
+                    when = resume.astimezone(ZoneInfo(settings.timezone))
+                    add_steps([{"at": now_utc.isoformat(), "kind": "text", "detail": f"Paused at your Claude plan's session limit; continues by itself at {when:%H:%M}."}])
+                    save(status="paused", error=f"{stage.label}: {report}", summary=combined(reports),
+                         resume_at=_utc_naive(resume), paused_stage=key, finished_at=None)
                     return
                 if not ok:
                     save(status="failed", error=f"{stage.label}: {report}", summary=combined(reports), finished_at=datetime.now(UTC))
@@ -336,6 +401,46 @@ def mark_interrupted(db: Session) -> None:
         job.error = "Interrupted: StudyBuddy restarted while Claude was working."
         job.finished_at = datetime.now(UTC)
     db.commit()
+
+
+def resume(db: Session, job: ClaudeJob, how: str) -> None:
+    """Continue a paused job from the stage that stopped (in the background)."""
+    stage = job.paused_stage
+    job.status, job.error, job.resume_at, job.paused_stage, job.finished_at = "running", None, None, None, None
+    job.steps = [*job.steps, {"at": datetime.now(UTC).isoformat(), "kind": "text", "detail": how}]
+    db.commit()
+    _running[job.id] = None
+    asyncio.create_task(run(job.id, stage))
+
+
+def resume_due(db: Session, now: datetime | None = None) -> ClaudeJob | None:
+    """The paused job whose time has come, if nothing else is running: it continues. One at a time."""
+    if db.scalar(select(ClaudeJob).where(ClaudeJob.status == "running")):
+        return None
+    now = now or datetime.now(UTC)
+    job = db.scalar(
+        select(ClaudeJob).where(ClaudeJob.status == "paused", ClaudeJob.resume_at <= _utc_naive(now))
+        .order_by(ClaudeJob.resume_at).limit(1)
+    )
+    if job is not None:
+        resume(db, job, "Continued by itself after the session limit reset.")
+    return job
+
+
+async def _auto_continue(every_seconds: int) -> None:
+    while True:
+        try:
+            with session_factory() as db:
+                resume_due(db)
+        except Exception:
+            pass  # try again next time; never let the loop die
+        await asyncio.sleep(every_seconds)
+
+
+def start_auto_continue(every_seconds: int = 60) -> None:
+    """In the app's event loop (it runs the jobs): check every minute for paused jobs to continue.
+    Paused jobs survive a restart: they're in the database, and this picks them up again."""
+    asyncio.get_running_loop().create_task(_auto_continue(every_seconds))
 
 
 @router.post("/jobs", response_model=JobOut, status_code=201)
@@ -369,15 +474,30 @@ def get_job(job_id: int, db: Session = Depends(get_session)):
     return out(job)
 
 
+@router.post("/jobs/{job_id}/continue", response_model=JobOut)
+async def continue_now(job_id: int, db: Session = Depends(get_session)):
+    """Continue a paused job now, without waiting for its time (the limit may have reset already)."""
+    job = db.get(ClaudeJob, job_id)
+    if job is None:
+        raise HTTPException(404, "No such job")
+    if job.status != "paused":
+        raise HTTPException(409, "This job isn't paused.")
+    if db.scalar(select(ClaudeJob).where(ClaudeJob.status == "running")):
+        raise HTTPException(409, "Claude is already working on something: wait for it, or stop it first.")
+    resume(db, job, "Continued by you.")
+    return out(job)
+
+
 @router.post("/jobs/{job_id}/stop", response_model=JobOut)
 async def stop(job_id: int, db: Session = Depends(get_session)):
     job = db.get(ClaudeJob, job_id)
     if job is None:
         raise HTTPException(404, "No such job")
-    if job.status == "running":
+    if job.status in ("running", "paused"):
         job.status = "stopped"
         job.error = "Stopped by you."
         job.finished_at = datetime.now(UTC)
+        job.resume_at = job.paused_stage = None
         db.commit()
         proc = _running.get(job_id)
         if proc and proc.returncode is None:

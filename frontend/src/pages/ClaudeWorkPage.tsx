@@ -62,7 +62,9 @@ export function ClaudeWorkPage() {
   const jobs = useQuery({
     queryKey: ["jobs"],
     queryFn: () => api.jobs(),
-    refetchInterval: (q) => (q.state.data?.some((j) => j.status === "running") ? 1500 : false),
+    // Live while Claude works; now and then while a job waits for the session limit to reset.
+    refetchInterval: (q) =>
+      q.state.data?.some((j) => j.status === "running") ? 1500 : q.state.data?.some((j) => j.status === "paused") ? 30_000 : false,
   });
   const waiting = useQuery({ queryKey: ["jobs-waiting"], queryFn: api.jobsWaiting });
   const running = jobs.data?.find((j) => j.status === "running");
@@ -136,7 +138,7 @@ export function ClaudeWorkPage() {
             Nothing yet. Start a job above and its steps show up here as Claude works.
           </p>
         ) : (
-          jobs.data!.map((j, i) => <Run key={j.id} job={j} slug={slug!} startOpen={i === 0} />)
+          jobs.data!.map((j, i) => <Run key={j.id} job={j} slug={slug!} startOpen={i === 0} busy={!!running} />)
         )}
       </section>
     </div>
@@ -145,6 +147,7 @@ export function ClaudeWorkPage() {
 
 const STATUS: Record<string, { text: string; tone: string }> = {
   running: { text: "Working…", tone: "bg-sky-950 text-sky-300" },
+  paused: { text: "Paused", tone: "bg-amber-950 text-amber-300" },
   done: { text: "Done", tone: "bg-emerald-950 text-emerald-300" },
   failed: { text: "Failed", tone: "bg-rose-950 text-rose-300" },
   stopped: { text: "Stopped", tone: "bg-zinc-800 text-zinc-400" },
@@ -154,7 +157,9 @@ const when = (iso: string) =>
   new Date(iso).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 function duration(job: ClaudeJob): string {
-  const end = job.finished_at ? new Date(job.finished_at) : new Date();
+  // A paused job's clock stops at the pause (its last step), not at "now".
+  const pausedAt = job.status === "paused" ? job.steps.at(-1)?.at : undefined;
+  const end = job.finished_at ? new Date(job.finished_at) : pausedAt ? new Date(pausedAt) : new Date();
   const s = Math.max(0, Math.round((end.getTime() - new Date(job.started_at).getTime()) / 1000));
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
 }
@@ -178,12 +183,29 @@ function ProcessCard({ waiting, busy, onStart }: { waiting: string | null; busy:
   );
 }
 
-function Run({ job, slug, startOpen }: { job: ClaudeJob; slug: string; startOpen: boolean }) {
+const clockTime = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+
+/** "05:12", or "Thu 05:12" when it isn't today. */
+function resumeLabel(iso: string): string {
+  const d = new Date(iso);
+  return d.toDateString() === new Date().toDateString() ? clockTime(iso) : `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${clockTime(iso)}`;
+}
+
+function Run({ job, slug, startOpen, busy }: { job: ClaudeJob; slug: string; startOpen: boolean; busy: boolean }) {
   const [open, setOpen] = useState(startOpen);
   const queryClient = useQueryClient();
   const tools = job.steps.filter((s) => s.kind === "tool");
   const stage = job.steps.filter((s) => s.kind === "stage").at(-1)?.name;
   const status = STATUS[job.status] ?? STATUS.stopped;
+  const toast = useToast();
+  const act = async (call: () => Promise<unknown>) => {
+    try {
+      await call();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e));
+    }
+    void queryClient.invalidateQueries({ queryKey: ["jobs"] });
+  };
   return (
     <article className="rounded-xl border border-zinc-800 bg-zinc-900">
       <button onClick={() => setOpen(!open)} aria-expanded={open} className="press-card flex w-full items-center gap-3 px-[18px] py-3 text-left">
@@ -214,13 +236,35 @@ function Run({ job, slug, startOpen }: { job: ClaudeJob; slug: string; startOpen
               </button>
             </div>
           )}
+          {job.status === "paused" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-900/70 bg-amber-950/30 px-3.5 py-2.5 text-sm text-amber-100">
+              <span>
+                Paused at your Claude plan's session limit
+                {job.paused_stage_label && <span className="text-amber-300/80"> during “{job.paused_stage_label}”</span>}.{" "}
+                {job.resume_at && <>Continues by itself at {resumeLabel(job.resume_at)}.</>}
+              </span>
+              <span className="flex gap-1.5">
+                <button
+                  onClick={() => void act(() => api.continueJob(job.id))}
+                  disabled={busy}
+                  title={busy ? "Claude is working on something else" : "If the limit has reset already"}
+                  className="rounded-lg bg-amber-200 px-3 py-1 text-sm font-medium text-zinc-950 enabled:hover:bg-amber-100 disabled:opacity-40"
+                >
+                  Continue now
+                </button>
+                <button onClick={() => void act(() => api.stopJob(job.id))} className="rounded-lg border border-amber-800 px-3 py-1 text-sm text-amber-200 hover:border-amber-600">
+                  Stop
+                </button>
+              </span>
+            </div>
+          )}
           {job.summary && (
             <div className="rounded-lg bg-[#10151c] px-3.5 py-2.5">
               <p className="mb-1 text-[11px] font-semibold tracking-[0.06em] text-zinc-500 uppercase">Claude's report</p>
               <NotesView markdown={job.summary} />
             </div>
           )}
-          {job.error && <p className="rounded-lg border border-rose-900 bg-rose-950/40 px-3 py-2 text-[13px] whitespace-pre-wrap text-rose-300">{job.error}</p>}
+          {job.error && job.status !== "paused" && <p className="rounded-lg border border-rose-900 bg-rose-950/40 px-3 py-2 text-[13px] whitespace-pre-wrap text-rose-300">{job.error}</p>}
           {job.steps.length > 0 && (
             <ol className="flex flex-col gap-1.5 text-[13px]">
               {job.steps.map((s, i) => (

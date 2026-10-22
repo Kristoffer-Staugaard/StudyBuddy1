@@ -541,12 +541,15 @@ class ClaudeJob(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String(32))
-    status: Mapped[Literal["running", "done", "failed", "stopped"]] = mapped_column(String(16), default="running")
+    # paused: stopped at Claude's session limit; it continues by itself at resume_at (UTC), from paused_stage
+    status: Mapped[Literal["running", "paused", "done", "failed", "stopped"]] = mapped_column(String(16), default="running")
     steps: Mapped[list] = mapped_column(JSON, default=list)
     summary: Mapped[str] = mapped_column(Text, default="")  # Claude's report at the end
     error: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     finished_at: Mapped[datetime | None]
+    resume_at: Mapped[datetime | None]
+    paused_stage: Mapped[str | None] = mapped_column(String(16))
 
 
 class Todo(Base):
