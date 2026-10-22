@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useParams, useSearchParams } from "react-router";
 
 import { api, materialFileUrl, type Confidence, type Course, type Exercise, type ExerciseUpdate, type Material, type Sheet, type Status } from "../api";
@@ -9,6 +9,7 @@ import { useClaudeContext, type ScreenContext } from "../ask/ClaudeProvider";
 import { Breadcrumbs, CourseCrumb } from "../components/Breadcrumbs";
 import { inputClass } from "../components/Fields";
 import { PdfViewer } from "../components/PdfViewer";
+import { ResizeHandle, useStoredNumber } from "../components/ResizeHandle";
 import { ErrorState, Loading } from "../components/States";
 import { KIND_LABEL, weekLabel } from "../labels";
 import { SplitInput } from "../progress/SheetCard";
@@ -33,6 +34,34 @@ export function WorkspacePage() {
   const py = usePython();
   const r = useR(); // R only starts on the first Run
   const [mobilePane, setMobilePane] = useState<"pdf" | "answer">("answer");
+  // Wide screens: the share of the width the left side (sheet, notes) gets; you drag the line between.
+  // Dragged well past a side's minimum, that side folds away (-1 = the left side, 1 = your answer)
+  // into a slim bar you click or drag out to get it back.
+  const [leftShare, setLeftShare] = useStoredNumber("studybuddy:workspace-left-share", 0.5);
+  const [folded, setFolded] = useStoredNumber("studybuddy:workspace-folded", 0);
+  const [folding, setFolding] = useState(0); // while dragging: the side that folds if you let go now
+  const shareAtStart = useRef(leftShare);
+  const columns = useRef<HTMLDivElement>(null);
+  const dragLeft = (clientX: number) => {
+    const box = columns.current!.getBoundingClientRect();
+    // Neither side narrower than about a phone; 80px further and it folds.
+    const x = clientX - box.left - 8;
+    const min = 300;
+    const max = box.width - 16 - 340;
+    const fold = x < min - 80 ? -1 : x > max + 80 ? 1 : 0;
+    setFolding(fold === folded ? 0 : fold);
+    if (fold !== 0) return;
+    if (folded) setFolded(0); // dragged back out
+    setLeftShare(Math.round((Math.min(Math.max(x, min), max) / box.width) * 1000) / 1000);
+  };
+  const dragging = (on: boolean) => {
+    if (on) shareAtStart.current = leftShare;
+    else if (folding) {
+      setFolded(folding);
+      setLeftShare(shareAtStart.current); // comes back at the width it had before
+    }
+    if (!on) setFolding(0);
+  };
 
   // The exercise shown, and (for sheets from the textbook) where it is in the book.
   const exercisesNow = sheet.data?.exercises ?? [];
@@ -106,8 +135,13 @@ export function WorkspacePage() {
         ))}
       </div>
 
-      <div className="flex min-h-0 flex-1 gap-4">
-        <section aria-label={own ? noun : "The exercise"} className={`min-h-0 min-w-0 flex-1 flex-col ${mobilePane === "pdf" ? "flex" : "hidden lg:flex"}`}>
+      <div ref={columns} className="flex min-h-0 flex-1 gap-4 lg:gap-0" style={{ "--left": `${clampShare(leftShare) * 100}%` } as CSSProperties}>
+        <section
+          aria-label={own ? noun : "The exercise"}
+          className={`min-h-0 min-w-0 flex-1 flex-col transition-opacity ${folded === 1 ? "" : "lg:w-(--left) lg:flex-none"} ${
+            mobilePane === "pdf" ? "flex" : "hidden"
+          } ${folded === -1 ? "lg:hidden" : "lg:flex"} ${folding === -1 ? "lg:opacity-40" : ""}`}
+        >
           {own ? (
             <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-xl bg-zinc-900/60 p-3">
               {/* "relative" on the panes: KaTeX's hidden absolute spans otherwise escape the pane and
@@ -135,7 +169,27 @@ export function WorkspacePage() {
           )}
         </section>
 
-        <section aria-label="Your answer" className={`min-h-0 min-w-0 flex-1 flex-col ${mobilePane === "answer" ? "flex" : "hidden lg:flex"}`}>
+        {folded === -1 && <FoldedBar label={own ? noun : "Exercise"} side="left" onOpen={() => setFolded(0)} />}
+        <ResizeHandle
+          label="Resize the exercise and your answer"
+          className="mx-0.5"
+          danger={folding !== 0}
+          onMove={dragLeft}
+          onStep={(d) => (folded ? setFolded(0) : setLeftShare(clampShare(leftShare + d * 0.05)))}
+          onReset={() => {
+            setFolded(0);
+            setLeftShare(0.5);
+          }}
+          onDragging={dragging}
+        />
+        {folded === 1 && <FoldedBar label="Your answer" side="right" onOpen={() => setFolded(0)} />}
+
+        <section
+          aria-label="Your answer"
+          className={`min-h-0 min-w-0 flex-1 flex-col transition-opacity ${mobilePane === "answer" ? "flex" : "hidden"} ${
+            folded === 1 ? "lg:hidden" : "lg:flex"
+          } ${folding === 1 ? "lg:opacity-40" : ""}`}
+        >
           <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
             {/* At least as tall as the pane, so the notes or code editor can fill what's left. */}
             <div className="flex min-h-full flex-col gap-4">
@@ -191,6 +245,23 @@ export function WorkspacePage() {
         </section>
       </div>
     </div>
+  );
+}
+
+/** The left side's share of the width, kept sensible if the window got narrower since. */
+const clampShare = (share: number) => Math.min(Math.max(share, 0.2), 0.8);
+
+/** A folded-away side: a slim bar at the edge; click it to bring the side back. */
+function FoldedBar(props: { label: string; side: "left" | "right"; onOpen: () => void }) {
+  return (
+    <button
+      onClick={props.onOpen}
+      title={`Show ${props.label.toLowerCase()}`}
+      className="hidden w-8 shrink-0 flex-col items-center gap-2 rounded-xl bg-zinc-900/60 py-3 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-white lg:flex"
+    >
+      <span aria-hidden="true">{props.side === "left" ? "›" : "‹"}</span>
+      <span className="[writing-mode:vertical-rl]">{props.label}</span>
+    </button>
   );
 }
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, Outlet, ScrollRestoration, useLocation, useMatch } from "react-router";
 
 import { ClaudeIcon } from "../ask/ClaudeIcon";
@@ -6,6 +6,7 @@ import { ClaudeProvider, useClaude } from "../ask/ClaudeProvider";
 import { SearchButtonIcon, SearchProvider, useSearch } from "./Search";
 import { UploadProvider } from "../upload/UploadProvider";
 import { ConfirmProvider } from "./Confirm";
+import { ResizeHandle, useStoredNumber } from "./ResizeHandle";
 import { Rail, Sidebar } from "./Sidebar";
 import { Loading } from "./States";
 import { ToastProvider } from "./Toast";
@@ -42,6 +43,10 @@ function Shell() {
   const claude = useClaude();
   const search = useSearch();
   const [opened, setOpened] = useState(false); // the panel's code loads on the first open
+  // Wide screens: Claude's column width, set by dragging its left edge.
+  const [claudeWidth, setClaudeWidth] = useStoredNumber("studybuddy:claude-width", CLAUDE_WIDTH);
+  const [resizing, setResizing] = useState(false); // no slide animation while dragging
+  const dragClaude = (clientX: number) => setClaudeWidth(Math.round(clampClaude(window.innerWidth - clientX, window.innerWidth)));
   useEffect(() => {
     if (claude.open) setOpened(true);
   }, [claude.open]);
@@ -104,22 +109,37 @@ function Shell() {
         <aside
           aria-label="Claude"
           aria-hidden={!claude.open}
-          className={`fixed inset-0 z-40 overflow-hidden transition-[translate,width,visibility] duration-300 ease-[cubic-bezier(0.2,0,0,1)] lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:shrink-0 lg:translate-x-0 print:hidden ${
-            claude.open ? "visible translate-x-0 lg:w-[420px]" : "invisible translate-x-full lg:w-0"
-          }`}
+          style={{ "--claude-w": `${clampClaude(claudeWidth)}px` } as CSSProperties}
+          className={`fixed inset-0 z-40 overflow-hidden lg:sticky lg:top-0 lg:z-auto lg:h-dvh lg:shrink-0 lg:translate-x-0 print:hidden ${
+            resizing ? "" : "transition-[translate,width,visibility] duration-300 ease-[cubic-bezier(0.2,0,0,1)]"
+          } ${claude.open ? "visible translate-x-0 lg:w-(--claude-w)" : "invisible translate-x-full lg:w-0"}`}
         >
-          <div className="h-full w-full border-l border-zinc-800 lg:w-[420px]">
-            {opened && (
-              <Suspense fallback={<Loading />}>
-                <ClaudePanel />
-              </Suspense>
-            )}
+          <div className="flex h-full w-full border-l border-zinc-800 lg:w-(--claude-w) lg:border-l-0">
+            <ResizeHandle
+              label="Resize the Claude panel"
+              onMove={dragClaude}
+              onStep={(d) => setClaudeWidth(clampClaude(clampClaude(claudeWidth) - d * 40, window.innerWidth))}
+              onReset={() => setClaudeWidth(CLAUDE_WIDTH)}
+              onDragging={setResizing}
+            />
+            <div className="h-full min-w-0 flex-1">
+              {opened && (
+                <Suspense fallback={<Loading />}>
+                  <ClaudePanel />
+                </Suspense>
+              )}
+            </div>
           </div>
         </aside>
       )}
     </div>
   );
 }
+
+const CLAUDE_WIDTH = 420;
+
+/** Claude's column: 320–900px, and while dragging, leaving the page at least 700px. */
+const clampClaude = (width: number, windowWidth = Infinity) => Math.max(320, Math.min(width, 900, windowWidth - 60 - 700));
 
 function Drawer({ slug, onClose }: { slug: string; onClose: () => void }) {
   const close = useRef<HTMLButtonElement>(null);
