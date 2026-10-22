@@ -743,6 +743,19 @@ export interface Todo {
   done: boolean;
 }
 
+/** A copy of the Scratch page you chose to keep. drawing: the Draw tab's marks, as the page keeps them. */
+export interface SavedScratch {
+  id: number;
+  name: string;
+  notes_md: string;
+  code: string;
+  code_language: "python" | "r";
+  drawing: unknown[];
+  created_at: string;
+  updated_at: string;
+}
+export type ScratchIn = Omit<SavedScratch, "id" | "created_at" | "updated_at">;
+
 /** A photo sent with a message in the Claude panel (stored as JPEG). */
 export const claudePhotoUrl = (id: string) => apiUrl(`/claude/photos/${id}`);
 
@@ -813,6 +826,11 @@ export const api = {
   deleteTodo: (id: number) => request<void>(`/todos/${id}`, { method: "DELETE" }),
   /** Every to do's id, first to last. */
   reorderTodos: (ids: number[]) => request<Todo[]>("/todos/order", json("PUT", { ids })),
+  scratches: () => request<SavedScratch[]>("/scratches"),
+  saveScratch: (body: ScratchIn) => request<SavedScratch>("/scratches", json("POST", body)),
+  /** Save over an earlier copy. */
+  updateScratch: (id: number, body: ScratchIn) => request<SavedScratch>(`/scratches/${id}`, json("PUT", body)),
+  deleteScratch: (id: number) => request<void>(`/scratches/${id}`, { method: "DELETE" }),
   claudeSettings: () => request<ClaudeSettings>("/claude/settings"),
   saveClaudeSettings: (s: ClaudeSettings) => request<ClaudeSettings>("/claude/settings", json("PUT", s)),
   claudeStatus: () => request<{ installed: boolean; version: string | null }>("/claude/status"),

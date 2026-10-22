@@ -52,6 +52,13 @@ const router = createBrowserRouter([
             }),
           },
           {
+            path: "s/:slug/scratch",
+            HydrateFallback: Loading, // the notes and code editors load on demand
+            lazy: async () => ({
+              Component: (await import("./pages/ScratchPage")).ScratchPage,
+            }),
+          },
+          {
             path: "s/:slug/m/:id",
             HydrateFallback: Loading, // shown while the viewer's code loads when opened directly by URL
             lazy: async () => ({

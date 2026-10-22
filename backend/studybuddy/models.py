@@ -563,3 +563,19 @@ class Todo(Base):
     position: Mapped[int] = mapped_column(default=0)  # 0 first; the order the user dragged them into
     done: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+class SavedScratch(Base):
+    """A copy of the Scratch page the user chose to keep, under a name of their own. drawing: the
+    Draw tab's marks, exactly as the page keeps them, so it opens again for drawing on."""
+
+    __tablename__ = "saved_scratch"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    notes_md: Mapped[str] = mapped_column(Text, default="")
+    code: Mapped[str] = mapped_column(Text, default="")
+    code_language: Mapped[Literal["python", "r"]] = mapped_column(String(8), default="python")
+    drawing: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))

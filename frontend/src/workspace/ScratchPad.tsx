@@ -20,7 +20,7 @@ interface Patch {
   runs: Run[];
   color: string;
 }
-type Mark = Stroke | Patch;
+export type Mark = Stroke | Patch;
 const isPatch = (m: Mark): m is Patch => "runs" in m;
 const isStroke = (m: Mark): m is Stroke => !isPatch(m);
 type Tool = "pen" | Shape | "fill" | "eraser";
@@ -238,9 +238,37 @@ async function drawingFile(marks: Mark[]): Promise<File> {
   return new File([blob], "drawing.png", { type: "image/png" });
 }
 
-/** onSave: adds a picture of the drawing to the exercise's answer. */
-export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave: (picture: File) => Promise<void> }) {
-  const [sheet, setSheet] = useState<Sheet>(() => sheets.get(exerciseId) ?? { steps: [[]], at: 0 });
+// The Scratch page's paper is kept in this browser until you clear it: only the drawing as it is
+// now, not its undo history. (Storage may be unavailable: then it lasts while the app is open.)
+function storedSheet(key: string): Sheet | null {
+  try {
+    const marks = JSON.parse(localStorage.getItem(key) ?? "null") as Mark[] | null;
+    return Array.isArray(marks) ? { steps: [marks], at: 0 } : null;
+  } catch {
+    return null;
+  }
+}
+function storeSheet(key: string, sheet: Sheet) {
+  try {
+    const marks = sheet.steps[sheet.at];
+    if (marks.length) localStorage.setItem(key, JSON.stringify(marks));
+    else localStorage.removeItem(key);
+  } catch {
+    // not kept, that's all
+  }
+}
+
+interface Props {
+  exerciseId?: number; // an exercise's paper, kept while the app is open
+  storageKey?: string; // or paper kept in this browser under this key (the Scratch page)
+  onSave?: (picture: File) => Promise<void>; // adds a picture of the drawing to the exercise's answer
+  onChange?: (marks: Mark[]) => void; // the paper as it is now (also once at the start)
+}
+
+export function ScratchPad({ exerciseId = 0, storageKey, onSave, onChange }: Props) {
+  const [sheet, setSheet] = useState<Sheet>(
+    () => (storageKey ? storedSheet(storageKey) : sheets.get(exerciseId)) ?? { steps: [[]], at: 0 },
+  );
   const [tool, setTool] = useState<Tool>("pen");
   const [color, setColor] = useState(COLORS[0].value);
   const [width, setWidth] = useState(WIDTHS[0].value);
@@ -252,6 +280,7 @@ export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave:
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const save = async () => {
+    if (!onSave) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -262,9 +291,13 @@ export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave:
     }
   };
 
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   useEffect(() => {
-    sheets.set(exerciseId, sheet);
-  }, [exerciseId, sheet]);
+    if (storageKey) storeSheet(storageKey, sheet);
+    else sheets.set(exerciseId, sheet);
+    onChangeRef.current?.(sheet.steps[sheet.at]);
+  }, [exerciseId, storageKey, sheet]);
 
   const marks = sheet.steps[sheet.at];
   const shown = erasing ?? marks;
@@ -389,14 +422,16 @@ export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave:
         <button onClick={() => commit([])} disabled={!marks.length} className={quiet}>
           Clear
         </button>
-        <button
-          onClick={() => void save()}
-          disabled={!marks.length || saving}
-          title="Add a picture of this drawing to the exercise's photos"
-          className="rounded-md border px-2.5 py-1.5 text-sm font-medium disabled:opacity-30 border-zinc-700 hover:bg-zinc-800"
-        >
-          {saving ? "Saving…" : "Save to answer"}
-        </button>
+        {onSave && (
+          <button
+            onClick={() => void save()}
+            disabled={!marks.length || saving}
+            title="Add a picture of this drawing to the exercise's photos"
+            className="rounded-md border px-2.5 py-1.5 text-sm font-medium disabled:opacity-30 border-zinc-700 hover:bg-zinc-800"
+          >
+            {saving ? "Saving…" : "Save to answer"}
+          </button>
+        )}
       </div>
       {saveError && <p className="text-sm text-rose-600">{saveError}</p>}
 
@@ -439,7 +474,9 @@ export function ScratchPad({ exerciseId, onSave }: { exerciseId: number; onSave:
         </div>
       </div>
       <p className="text-xs text-zinc-500">
-        Scratch paper: not part of your answer until you press “Save to answer”, which adds it to Photos as a picture.{" "}
+        {onSave
+          ? "Scratch paper: not part of your answer until you press “Save to answer”, which adds it to Photos as a picture. "
+          : null}
         {note ? <span className="text-amber-300">{note}</span> : hint}
       </p>
     </div>
