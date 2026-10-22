@@ -1,5 +1,5 @@
 // The Library: every PDF of the semester. Past exams pinned at the top, then what's coming up,
-// this week, last week, and older weeks behind a button. Material added since your last visit is
+// this week, last week, and older weeks behind a button (all weeks show when one course is picked). Material added since your last visit is
 // marked NEW; downloads not added yet are offered in a strip. Search looks inside the PDFs.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -79,7 +79,7 @@ export function Library() {
 
   // Past exams are pinned at the top; everything else by week. The backend sorts newest week
   // first. Material published ahead of time is "coming up"; this week and last week show, older
-  // weeks behind a button.
+  // weeks behind a button. With one course picked the list is short enough to show every week.
   const exams = visible.filter((m) => m.kind === "past_exam");
   const weekByStart = new Map(sem.weeks.map((w) => [w.start, w]));
   const now = sem.current_week?.start ?? sem.today;
@@ -175,7 +175,7 @@ export function Library() {
             </Group>
           ))}
           {older.length > 0 &&
-            (showOlder ? (
+            (showOlder || courseCode ? (
               older.map(([start, items]) => (
                 <Group key={start} title={`Week ${isoWeek(start)}`}>
                   {rows(items)}
