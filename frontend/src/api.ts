@@ -648,6 +648,17 @@ export interface ExerciseNotes {
   section: string | null;
   topics: { id: number; title: string; sections: string[]; note_blocks: NoteBlock[] }[];
   course_has_notes: boolean;
+  videos: Video[]; // on its section and topics, in series order
+  exercise_moments: ExerciseMoment[]; // picked for this exercise by the tutor
+}
+
+/** A moment of a video picked for an exercise: a worked example like it, or an idea it needs. */
+export interface ExerciseMoment extends Video {
+  at: number; // seconds
+  at_label: string; // "3:20"
+  kind: "example" | "concept";
+  shows: string; // what the video shows from there, in one line
+  checked: boolean; // a second tutor session confirmed it
 }
 
 export interface NoteSearchHit {
@@ -691,7 +702,7 @@ export interface JobStep {
 
 export interface ClaudeJob {
   id: number;
-  kind: "split_sheets" | "import_inbox" | "notes" | "process";
+  kind: "split_sheets" | "import_inbox" | "notes" | "exercise_videos" | "process";
   title: string;
   status: "running" | "paused" | "done" | "failed" | "stopped"; // paused: at Claude's session limit
   steps: JobStep[];
@@ -710,6 +721,8 @@ export interface JobsWaiting {
   lectures: number; // lectures without notes
   fixes: number; // notes that failed their check
   check: number; // notes waiting for a check
+  exercise_videos: number; // exercises waiting for video moments
+  video_check: number; // exercises whose video moments wait for a check
 }
 
 /** Which Claude model and effort the chat and the background jobs use (null: Claude Code decides). */

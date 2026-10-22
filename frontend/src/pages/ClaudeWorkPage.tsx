@@ -16,12 +16,16 @@ import { NotesView } from "../workspace/NotesView";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** What's waiting, in words: "2 new files · 1 sheet to split". */
-function waitingParts(w: JobsWaiting, parts: ("import" | "split" | "notes" | "check")[]): string | null {
+function waitingParts(w: JobsWaiting, parts: ("import" | "split" | "notes" | "check" | "videos")[]): string | null {
   const words = parts.flatMap((p) => {
     if (p === "import" && w.import_inbox) return [plural(w.import_inbox, "new file") + " in your Inbox"];
     if (p === "split" && w.split_sheets) return [plural(w.split_sheets, "sheet") + " to split"];
     if (p === "notes") return [w.lectures && plural(w.lectures, "lecture") + " without notes", w.fixes && plural(w.fixes, "note") + " to fix"].filter((x): x is string => !!x);
     if (p === "check" && w.check) return [plural(w.check, "note") + " to check"];
+    if (p === "videos")
+      return [w.exercise_videos && plural(w.exercise_videos, "exercise") + " without videos", w.video_check && plural(w.video_check, "exercise") + " with video moments to check"].filter(
+        (x): x is string => !!x,
+      );
     return [];
   });
   return words.length ? words.join(" · ") : null;
@@ -30,8 +34,8 @@ function waitingParts(w: JobsWaiting, parts: ("import" | "split" | "notes" | "ch
 const PROCESS = {
   kind: "process" as const,
   title: "Process new material",
-  what: "Everything in one go: import new files, split new sheets, write notes for new lectures, then a separate Claude checks those notes against the pages they cite. Notes that pass still wait for your approval.",
-  waiting: (w: JobsWaiting) => waitingParts(w, ["import", "split", "notes", "check"]),
+  what: "Everything in one go: import new files, split new sheets, write notes for new lectures, then a separate Claude checks those notes against the pages they cite. Notes that pass still wait for your approval. Last, new exercises get their video moments, checked the same way.",
+  waiting: (w: JobsWaiting) => waitingParts(w, ["import", "split", "notes", "check", "videos"]),
 };
 
 const AVAILABLE: { kind: ClaudeJob["kind"]; title: string; what: string; waiting: (w: JobsWaiting) => string | null }[] = [
@@ -52,6 +56,12 @@ const AVAILABLE: { kind: ClaudeJob["kind"]; title: string; what: string; waiting
     title: "Notes for new lectures",
     what: "Claude writes notes and cheat-sheet rows for lectures without notes (and fixes notes that failed their check), then a separate Claude checks them. You approve them on the Notes page.",
     waiting: (w) => waitingParts(w, ["notes", "check"]),
+  },
+  {
+    kind: "exercise_videos",
+    title: "Videos for exercises",
+    what: "Claude reads each exercise and the transcripts of its videos, and picks the moments that help: a worked example like it, and the ideas it needs. Then a separate Claude checks every moment. They show in the exercise's Help tab under Videos.",
+    waiting: (w) => waitingParts(w, ["videos"]),
   },
 ];
 
@@ -107,7 +117,7 @@ export function ClaudeWorkPage() {
 
       <ProcessCard waiting={PROCESS.waiting(waiting.data!)} busy={!!running} onStart={() => void start("process")} />
 
-      <section className="grid gap-3 md:grid-cols-3">
+      <section className="grid gap-3 md:grid-cols-2">
         {AVAILABLE.map((a) => {
           const note = a.waiting(waiting.data!);
           return (

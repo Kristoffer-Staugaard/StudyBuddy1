@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session, selectinload
 
 import pymupdf
 
-from studybuddy import book_exercises, books, storage, truth_table, videos
+from studybuddy import book_exercises, books, exercise_videos, storage, truth_table, videos
 from studybuddy.common import get_or_404, get_semester
 from studybuddy.db import get_session
 from studybuddy.models import GRADED_KINDS, Course, Exercise, LectureNotes, Material, NoteBlock, Sheet, Topic, Video
@@ -609,22 +609,41 @@ def exercise_notes(exercise_id: int, db: Session = Depends(get_session)):
     db.commit()  # keep the section looked up in the book
     if sheet.course_id is None:
         return ExerciseNotesOut(match="none", section=own_section, topics=[], course_has_notes=False)
+    course_videos = videos.course_videos(db, sheet.course_id)
+
+    def shown_videos(ts: list[Topic]) -> list[VideoOut]:
+        return [video_out(v) for v in exercise_course_videos(exercise, own_section, ts, course_videos)]
+
     if sheet.kind in GRADED_KINDS and sheet.ai_policy == "no_ai":
-        return ExerciseNotesOut(match="hidden", section=own_section, topics=[], course_has_notes=False)
+        return ExerciseNotesOut(match="hidden", section=own_section, topics=[], course_has_notes=False, videos=shown_videos([]))
     topics = db.scalars(
         select(Topic).options(selectinload(Topic.blocks)).where(Topic.course_id == sheet.course_id).order_by(Topic.sort)
     ).all()
+    match, matched = match_topics(exercise, own_section, topics)
+    return ExerciseNotesOut(
+        match=match, section=own_section, course_has_notes=bool(topics), videos=shown_videos(matched),
+        topics=[TopicNotesOut(id=t.id, title=t.title, sections=t.sections, note_blocks=[block_out(db, b) for b in t.blocks]) for t in matched],
+        exercise_moments=exercise_videos.moments_out(db, exercise),
+    )
 
-    def out(ts: list[Topic]) -> list[TopicNotesOut]:
-        return [TopicNotesOut(id=t.id, title=t.title, sections=t.sections, note_blocks=[block_out(db, b) for b in t.blocks]) for t in ts]
 
-    by_section = [t for t in topics if any(exercise.id in b.exercise_ids for b in t.blocks) or in_sections(own_section, t.sections)]
+def match_topics(exercise: Exercise, section: str | None, topics: list[Topic]) -> tuple[Literal["section", "week", "none"], list[Topic]]:
+    """The topics an exercise is about: those on its textbook section (or naming it), else those
+    made from its week's lectures."""
+    by_section = [t for t in topics if any(exercise.id in b.exercise_ids for b in t.blocks) or in_sections(section, t.sections)]
     if by_section:
-        return ExerciseNotesOut(match="section", section=own_section, topics=out(by_section), course_has_notes=True)
-    by_week = [t for t in topics if any(b.from_material and b.from_material.week_start == sheet.week_start for b in t.blocks)]
+        return "section", by_section
+    by_week = [t for t in topics if any(b.from_material and b.from_material.week_start == exercise.sheet.week_start for b in t.blocks)]
     if by_week:
-        return ExerciseNotesOut(match="week", section=own_section, topics=out(by_week), course_has_notes=True)
-    return ExerciseNotesOut(match="none", section=own_section, topics=[], course_has_notes=bool(topics))
+        return "week", by_week
+    return "none", []
+
+
+def exercise_course_videos(exercise: Exercise, section: str | None, topics: list[Topic], course_videos: list[Video]) -> list[Video]:
+    """The course's videos on the exercise's section and on its topics, in series order."""
+    picked = {v.id for t in topics for v in topic_videos(t, course_videos)}
+    sections = [section] if section else []
+    return [v for v in course_videos if v.id in picked or videos.in_sections(v, sections)]
 
 
 @router.get("/courses/{course_id}/notes/search", response_model=list[NoteSearchHit])

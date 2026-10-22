@@ -25,7 +25,7 @@ from mcp_types import ToolAnnotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from studybuddy import backups, book_exercises, books, inbox, notes, pages, practice, sheets, storage, timetable, videos
+from studybuddy import backups, book_exercises, books, exercise_videos, inbox, notes, pages, practice, sheets, storage, timetable, videos
 from studybuddy import run_python as python_runner
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal
@@ -1188,6 +1188,116 @@ def run_python(code: str, stdin: str = "") -> str:
     return f"{python_runner.version()} · {status}\n{result.output or '(no output)'}"
 
 
+# --- Videos for exercises -----------------------------------------------------------------
+
+
+def _ex_video_call(fn, *args):
+    try:
+        return fn(*args)
+    except exercise_videos.ExerciseVideoError as e:
+        raise ToolError(str(e)) from None
+
+
+def _ex_courses(db: Session, course: str | None) -> list[Course]:
+    return [_course(db, course)] if course else list(_semester(db).courses)
+
+
+def _moment_line(db: Session, i: int, m: dict) -> str:
+    v = db.get(Video, m["video"])
+    title = f"“{v.title}”" if v else "(a deleted video)"
+    return f"  {i}. [{m['kind']}] video {m['video']} {title} at {videos.clock(m['at'])}: {m['shows']}"
+
+
+@server.tool(annotations=READ_ONLY)
+def exercises_needing_videos(course: str | None = None, sheets: int = 3) -> str:
+    """The next sheets (at most `sheets`) with exercises waiting for video moments: not looked at
+    yet, or a moment failed its check. Each exercise with the course's videos on its textbook
+    section and topics to consider. course: e.g. "DS820"; none for all courses."""
+    with _db() as db:
+        courses = _ex_courses(db, course)
+        waiting = [e for e in exercise_videos.candidates(db, courses) if exercise_videos.needs_pick(e)]
+        if not waiting:
+            return "No exercises are waiting for videos" + (f" in {course}." if course else ".")
+        by_sheet: dict[int, list[Exercise]] = {}
+        for e in waiting:
+            by_sheet.setdefault(e.sheet_id, []).append(e)
+        topics_of: dict[int, list[Topic]] = {}
+        videos_of: dict[int, list[Video]] = {}
+        lines = []
+        for sheet_id in list(by_sheet)[: max(1, sheets)]:
+            s = db.get(Sheet, sheet_id)
+            c = s.course
+            if c.id not in topics_of:
+                topics_of[c.id] = list(db.scalars(select(Topic).where(Topic.course_id == c.id).order_by(Topic.sort)))
+                videos_of[c.id] = videos.course_videos(db, c.id)
+            lines.append(f"Sheet {s.id}: “{s.title}” · {c.code} · {_week(c.semester, s.week_start)}")
+            if policy := _policy(s):
+                lines.append(policy + " Concept moments only, no worked examples.")
+            for e in by_sheet[sheet_id]:
+                section = notes.exercise_section(e)
+                _match, topics = notes.match_topics(e, section, topics_of[c.id])
+                found = notes.exercise_course_videos(e, section, topics, videos_of[c.id])
+                where = f"section {section}" if section else "no textbook section"
+                lines.append(f"- exercise {e.id} “{e.label}” ({where}; topics: {', '.join(t.title for t in topics) or 'none'})")
+                for i, m in enumerate(e.videos or [], 1):
+                    if m.get("check") == "failed":
+                        lines.append(_moment_line(db, i, m) + f"\n     FAILED its check: {m.get('note', '')}")
+                if found:
+                    for v in found:
+                        state = "transcript saved" if v.transcript else ("no captions" if v.transcript == [] else "transcript not downloaded yet")
+                        lines.append(f"    video {v.id} “{v.title}” · {state}")
+                else:
+                    lines.append(f"    no videos on its section or topics: look in find_videos (\"{c.code}\") for one on its subject, else set [].")
+        db.commit()  # keep the sections looked up in the book
+        more = len(by_sheet) - min(len(by_sheet), max(1, sheets))
+        lines.append(f"{len(waiting)} exercise(s) waiting in all" + (f"; {more} more sheet(s) after these." if more else "."))
+        return "\n".join(lines)
+
+
+@server.tool(annotations=WRITES)
+def set_exercise_videos(exercise_id: int, moments: list[exercise_videos.MomentIn]) -> str:
+    """The video moments for one exercise (replaces earlier ones; [] when no video fits). Each:
+    video_id; at, the second where it starts (from video_transcript, which you must read first);
+    kind "example" (the video works a problem like this one) or "concept" (it explains an idea the
+    exercise needs); shows, one line on what it shows there. They wait for a check."""
+    with _db() as db:
+        e = _get(db, Exercise, exercise_id)
+        _ex_video_call(exercise_videos.set_moments, db, e, moments)
+        db.commit()
+        if not moments:
+            return f"Exercise {e.label}: no video fits; saved, so it isn't asked for again."
+        return f"Exercise {e.label} has {len(moments)} moment(s) now; waiting for a check."
+
+
+@server.tool(annotations=READ_ONLY)
+def exercise_videos_to_check(course: str | None = None, limit: int = 30) -> str:
+    """Exercises whose video moments wait for a check (at most `limit`), with each moment numbered."""
+    with _db() as db:
+        waiting = [e for e in exercise_videos.candidates(db, _ex_courses(db, course)) if exercise_videos.needs_check(e)]
+        if not waiting:
+            return "No video moments are waiting for a check" + (f" in {course}." if course else ".")
+        lines = []
+        for e in waiting[: max(1, limit)]:
+            s = e.sheet
+            lines.append(f"Exercise {e.id} “{e.label}” on sheet {s.id} “{s.title}” ({s.course.code})")
+            lines += [_moment_line(db, i, m) + ("" if m.get("check") == "unchecked" else f" ({m.get('check')})") for i, m in enumerate(e.videos, 1)]
+        lines.append(f"{len(waiting)} exercise(s) waiting in all.")
+        return "\n".join(lines)
+
+
+@server.tool(annotations=WRITES)
+def record_exercise_video_check(exercise_id: int, moment: int, verdict: Literal["checked", "failed"], note: str) -> str:
+    """Your check of one moment (its number in exercise_videos_to_check), which you did NOT pick,
+    after reading the exercise and the transcript around it: "checked" only if from that second the
+    video does what it says, and works a problem of the same kind (example) or explains an idea the
+    exercise needs (concept); note: what it shows. Else "failed" with what's wrong."""
+    with _db() as db:
+        e = _get(db, Exercise, exercise_id)
+        _ex_video_call(exercise_videos.record_check, e, moment, verdict, note)
+        db.commit()
+        return f"Exercise {e.label}, moment {moment}: {verdict}."
+
+
 # --- Prompts (shown in Claude Desktop's "+" menu) ---------------------------------------------
 
 
@@ -1371,6 +1481,49 @@ def add_videos(course: str) -> str:
         "video really shows it, leave it without one: a wrong moment is worse than none. Don't change any text.\n"
         "4. Tell me per topic how many concepts got a video and which didn't, and remind me to open a NEW chat and "
         f"run 'Check new notes' ({course}) so the moments are checked."
+    )
+
+
+@server.prompt(title="Add videos to exercises")
+def add_exercise_videos(course: str = "") -> str:
+    """Pick the video moments that help with each exercise, e.g. course "DS820"."""
+    scope = f'"{course}"' if course else "no course"
+    return (
+        "Find the video moments for my exercises. I learn from videos: for each exercise I want the moments that "
+        "help me solve it myself. Work like this:\n"
+        f"1. exercises_needing_videos ({scope}) lists the next sheets waiting, with the videos to consider for each "
+        "exercise. If nothing is waiting, say so and stop.\n"
+        "2. For each sheet, read its exercises first (get_sheet, then read_pages on its PDF, or find_in_book for "
+        "textbook exercises), so you know exactly what each one asks.\n"
+        "3. Read the transcripts of the videos to consider (video_transcript), only those marked 'transcript saved'. "
+        "Read each video once and use it for every exercise on the sheet.\n"
+        "4. For each exercise, pick up to 5 moments and save them with set_exercise_videos:\n"
+        "   - 'example': where a video works a problem of the same kind as the exercise;\n"
+        "   - 'concept': where a video explains an idea the exercise needs.\n"
+        "   at = the second where that explanation or example starts (a few seconds before, never mid-sentence). "
+        "shows = one line on what is shown there, e.g. 'negates ∀x∃y P(x,y) step by step'. Only moments the video "
+        "really shows: a wrong moment is worse than none. If nothing fits, save []. HINTS ONLY work: concepts only.\n"
+        "5. An exercise listed with a moment that FAILED its check: read why, then replace that moment or leave it out.\n"
+        "6. When those sheets are done, call exercises_needing_videos again and go on, up to 3 sheets in all.\n"
+        "Report per sheet how many exercises got moments and which got none. Don't solve or hint at any exercise."
+    )
+
+
+@server.prompt(title="Check exercise videos")
+def check_exercise_videos(course: str = "") -> str:
+    """Check the video moments picked for exercises (use a new chat)."""
+    scope = f'"{course}"' if course else "no course"
+    return (
+        "Check the video moments picked for my exercises. You didn't pick them: check like a strict examiner.\n"
+        f"1. exercise_videos_to_check ({scope}) lists the exercises with moments waiting, each moment numbered.\n"
+        "2. For each exercise, read it (get_sheet, then read_pages, or find_in_book), then the video's transcript "
+        "around each moment (video_transcript).\n"
+        "3. record_exercise_video_check per moment: 'checked' only if from that second the video really shows what "
+        "the line says, and it works a problem of the same kind as the exercise (example) or explains an idea the "
+        "exercise needs (concept); say what it shows. Otherwise 'failed', saying what's wrong and where it's shown "
+        "instead, if anywhere.\n"
+        "4. When you've done them, call exercise_videos_to_check again and go on, up to 40 exercises in all.\n"
+        "Report how many passed and what failed."
     )
 
 

@@ -83,6 +83,7 @@ async def test_tools_are_listed(api):
         "find_videos", "video_transcript", "set_watch_first",
         "notes_overview", "get_topic", "create_topic", "update_topic", "add_notes", "revise_note",
         "record_check", "finish_lecture", "run_python", "set_note_video", "set_topic_videos", "record_video_check",
+        "exercises_needing_videos", "set_exercise_videos", "exercise_videos_to_check", "record_exercise_video_check",
     }
 
 
@@ -168,7 +169,8 @@ async def test_graded_work_is_guarded(api):
 async def test_prompts(api):
     async with Client(mcp_server.server) as client:
         names = {p.name for p in (await client.list_prompts()).prompts}
-        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic", "practice_sheet", "check_practice", "make_notes", "check_notes", "add_videos"}
+        assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic", "practice_sheet", "check_practice", "make_notes", "check_notes", "add_videos",
+                         "add_exercise_videos", "check_exercise_videos"}
         p = await client.get_prompt("check_my_work", {"course": "DS827", "exercise": "W41 problem 2"})
         assert "W41 problem 2" in p.messages[0].content.text
         p = await client.get_prompt("practice_topic", {"topic": "proof by induction"})  # course is optional
@@ -602,6 +604,77 @@ async def test_notes_get_videos_per_topic_and_per_concept(api, monkeypatch):
         assert api.get(f"/api/topics/{topic_id}").json()["note_blocks"][0]["video"] is None
         await client.call_tool("set_note_video", {"block_id": concept, "video_id": None})
         assert "Video:" not in texts(await client.call_tool("get_topic", {"topic_id": topic_id}))
+
+
+@pytest.mark.anyio
+async def test_exercises_get_video_moments_picked_then_checked(api, monkeypatch):
+    """Claude picks worked examples and concepts per exercise from the transcripts of the videos on
+    its section; a second Claude checks each; the Help tab shows them, never a failed one; HINTS
+    ONLY gets no worked examples and NO AI nothing."""
+    from studybuddy import jobs, videos
+    from studybuddy.models import Course, Exercise, Sheet, Video
+
+    monkeypatch.setattr(videos, "fetch_transcript", lambda _id: [[0, "nested quantifiers"], [250, "example: everybody loves somebody"]])
+    with mcp_server.session_factory() as db:
+        ds820 = db.scalar(select(Course).where(Course.code == "DS820"))
+        videos.import_series(db, ds820, "Discrete Math I", [
+            ("Jth7m3j8uGA", "Discrete Math - 1.5.1 Nested Quantifiers and Negations"),
+            ("01b3KjgPhfI", "Discrete Math - 1.7.1 Direct Proof"),
+        ])
+        db.commit()
+        nested, proof = (db.scalar(select(Video.id).where(Video.youtube_id == y)) for y in ("Jth7m3j8uGA", "01b3KjgPhfI"))
+    m = add_pdf(api, "DS820", "sheet", "Sheet 3", ["1.5.9 Everybody loves somebody"])
+    ex = {e["label"]: e["id"] for e in api.post(f"/api/sheets/{m['sheet_id']}/exercises", json={"spec": "1.5.9ab, C1"}).json()["exercises"]}
+    with mcp_server.session_factory() as db:
+        assert jobs.waiting_exercise_videos(db) == 2 and jobs.waiting_video_check(db) == 0
+
+    example = {"video_id": nested, "at": 245, "kind": "example", "shows": "translates 'everybody loves somebody'"}
+    concept = {"video_id": nested, "at": 0, "kind": "concept", "shows": "what ∀x∃y means"}
+    async with Client(mcp_server.server) as client:
+        listed = texts(await client.call_tool("exercises_needing_videos", {"course": "DS820"}))
+        unread = await client.call_tool("set_exercise_videos", {"exercise_id": ex["1.5.9ab"], "moments": [example]})
+        await client.call_tool("video_transcript", {"video_id": nested})
+        late = await client.call_tool("set_exercise_videos", {"exercise_id": ex["1.5.9ab"], "moments": [{**example, "at": 900}]})
+        saved = texts(await client.call_tool("set_exercise_videos", {"exercise_id": ex["1.5.9ab"], "moments": [example, concept]}))
+        none = texts(await client.call_tool("set_exercise_videos", {"exercise_id": ex["C1"], "moments": []}))
+        with mcp_server.session_factory() as db:
+            assert jobs.waiting_exercise_videos(db) == 0 and jobs.waiting_video_check(db) == 1
+        to_check = texts(await client.call_tool("exercise_videos_to_check", {"course": "DS820"}))
+        await client.call_tool("record_exercise_video_check", {"exercise_id": ex["1.5.9ab"], "moment": 1, "verdict": "checked", "note": "4:05 works it"})
+        await client.call_tool("record_exercise_video_check", {"exercise_id": ex["1.5.9ab"], "moment": 2, "verdict": "failed", "note": "0:00 is the intro"})
+        missing = await client.call_tool("record_exercise_video_check", {"exercise_id": ex["1.5.9ab"], "moment": 3, "verdict": "checked", "note": "x"})
+        again = texts(await client.call_tool("exercises_needing_videos", {"course": "DS820"}))
+
+    assert "Sheet" in listed and "“1.5.9ab” (section 1.5" in listed and f"video {nested} “Discrete Math - 1.5.1" in listed and f"video {proof} " not in listed.split("“C1”")[0]
+    assert "“C1” (no textbook section" in listed and "look in find_videos" in listed
+    assert unread.is_error and "Read the transcript first" in texts(unread)
+    assert late.is_error and "past the end" in texts(late)
+    assert missing.is_error
+    assert "2 moment(s) now" in saved and "no video fits" in none
+    assert "1. [example]" in to_check and "at 4:05" in to_check and "C1" not in to_check
+    assert "FAILED its check: 0:00 is the intro" in again  # the failed moment goes back to be replaced
+
+    shown = api.get(f"/api/exercises/{ex['1.5.9ab']}/notes").json()["exercise_moments"]
+    assert [(m["kind"], m["at_label"], m["checked"]) for m in shown] == [("example", "4:05", True)]
+
+    with mcp_server.session_factory() as db:  # re-picking the checked moment unchanged keeps its check
+        e = db.get(Exercise, ex["1.5.9ab"])
+        from studybuddy import exercise_videos as ev
+        ev.set_moments(db, e, [ev.MomentIn(**example)])
+        assert e.videos[0]["check"] == "checked"
+        sheet = db.get(Sheet, m["sheet_id"])
+        sheet.kind, sheet.ai_policy = "test", "hints_only"
+        db.commit()
+    assert api.get(f"/api/exercises/{ex['1.5.9ab']}/notes").json()["exercise_moments"] == []  # no worked examples on HINTS ONLY
+    async with Client(mcp_server.server) as client:
+        hint = await client.call_tool("set_exercise_videos", {"exercise_id": ex["1.5.9ab"], "moments": [example]})
+    assert hint.is_error and "HINTS ONLY" in texts(hint)
+    with mcp_server.session_factory() as db:
+        db.get(Sheet, m["sheet_id"]).ai_policy = "no_ai"
+        db.commit()
+        assert jobs.waiting_exercise_videos(db) == 0
+    no_ai = api.get(f"/api/exercises/{ex['1.5.9ab']}/notes").json()
+    assert no_ai["match"] == "hidden" and no_ai["exercise_moments"] == [] and [v["id"] for v in no_ai["videos"]] == [nested]
 
 
 def test_transcripts_download_in_the_background_one_at_a_time(api, monkeypatch):

@@ -86,6 +86,23 @@ def test_stages_run_in_order_skip_what_has_nothing_waiting_and_report_together(s
     assert j["summary"] == "### Write notes\nSplit Sheet 9 into 3 exercises."
 
 
+def test_a_repeating_stage_goes_on_in_fresh_sessions_while_it_gets_work_done(setup, monkeypatch):
+    left = iter([5, 3, 3])  # before, after the 1st session (progress), after the 2nd (none): stop
+    monkeypatch.setitem(jobs.STAGES, "exvideos", jobs.Stage("Find videos", lambda: "videos", lambda db: next(left), repeat=True))
+    monkeypatch.setitem(jobs.STAGES, "excheck", jobs.Stage("Check videos", lambda: "check", lambda db: 0))
+    with setup() as db:
+        job = ClaudeJob(kind="exercise_videos", steps=[])
+        db.add(job)
+        db.commit()
+        job_id = job.id
+    asyncio.run(jobs.run(job_id))
+    j = TestClient(app).get(f"/api/jobs/{job_id}").json()
+    assert j["status"] == "done"
+    assert sum(s["kind"] == "tool" for s in j["steps"]) == 2  # two sessions
+    assert any(s["detail"] == "3 still waiting: going on in a fresh session." for s in j["steps"])
+    assert j["summary"].startswith("### Find videos (1)\n") and "### Find videos\n" in j["summary"]
+
+
 def test_one_job_at_a_time_and_stop(setup, monkeypatch):
     monkeypatch.setitem(jobs.STAGES, "split", stage("slow"))
     client = TestClient(app)  # (no `with`: that would run the app's startup against the real database)
@@ -167,7 +184,8 @@ def test_a_job_pauses_at_the_limit_and_continues_from_that_stage(setup, monkeypa
     j = client.get(f"/api/jobs/{job_id}").json()
     assert j["status"] == "done" and j["error"] is None and j["resume_at"] is None
     stages = [s["name"] for s in j["steps"] if s["kind"] == "stage"]
-    assert stages == ["Import new files", "Split new sheets", "Split new sheets", "Write notes", "Check notes"]  # import isn't redone
+    assert stages == ["Import new files", "Split new sheets", "Split new sheets", "Write notes", "Check notes",
+                      "Find videos for exercises", "Check exercise videos"]  # import isn't redone
     assert "Continued by itself" in " ".join(s["detail"] for s in j["steps"])
     assert j["summary"] == "### Import new files\nSplit Sheet 9 into 3 exercises.\n\n### Split new sheets\nSplit Sheet 9 into 3 exercises."
 

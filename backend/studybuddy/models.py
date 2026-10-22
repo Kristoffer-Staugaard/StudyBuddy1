@@ -169,6 +169,9 @@ class Exercise(Base):
     # The problem itself, for exercises not on a PDF (practice sets, tests): Markdown like the notes,
     # with equations, code blocks and pasted screenshots (ProblemImage).
     prompt_md: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # The moments of the course's videos picked for it (see studybuddy.exercise_videos): None until
+    # the tutor has looked, [] when none fits.
+    videos: Mapped[list | None] = mapped_column(JSON)
 
     sheet: Mapped[Sheet] = relationship(back_populates="exercises")
     answer: Mapped["Answer | None"] = relationship(back_populates="exercise", cascade="all, delete-orphan")

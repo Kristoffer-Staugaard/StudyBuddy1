@@ -1,14 +1,17 @@
-// The Notes tab beside an exercise: the topic it belongs to (by textbook section, else from the
+// The Help tab beside an exercise: the topic it belongs to (by textbook section, else from the
 // same week's lectures), in a compact form, and a search across all the course's notes. Its notes
 // and its cheat sheet are two views, as on the topic's page; the cheat sheet keeps its sections.
+// The third view is videos: the moments the topic's concepts point to, and every video on the
+// exercise's section and topics.
 // Blocks that failed their check aren't shown here: this is for a quick look while you work.
 
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
-import { api, type NoteBlock } from "../api";
+import { api, type ExerciseMoment, type NoteBlock, type Video } from "../api";
 import { NotesView } from "../workspace/NotesView";
+import { PlayerFrame, VideoPlayerProvider, clock, shortTitle, useVideoPlayer } from "../workspace/VideoPlayer";
 import { bySection } from "./CheatSheet";
 import { CodeRule, InlineCode } from "./CodeRule";
 import { InlineMath, MathRule } from "./Math";
@@ -24,13 +27,14 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 const VIEW_KEY = "studybuddy:exercise-notes-view";
-type View = "notes" | "cheat";
+type View = "notes" | "cheat" | "videos";
 
-/** Notes or cheat sheet, remembered on this computer (a convenience; notes by default). */
+/** Notes, cheat sheet or videos, remembered on this computer (a convenience; notes by default). */
 function useView(): [View, (view: View) => void] {
   const [view, setView] = useState<View>(() => {
     try {
-      return localStorage.getItem(VIEW_KEY) === "cheat" ? "cheat" : "notes";
+      const saved = localStorage.getItem(VIEW_KEY);
+      return saved === "cheat" || saved === "videos" ? saved : "notes";
     } catch {
       return "notes";
     }
@@ -60,11 +64,25 @@ export function ExerciseNotes(props: { exerciseId: number; exerciseLabel: string
   if (notes.error) return <p className="p-4 text-sm text-rose-300">{notes.error.message}</p>;
   const n = notes.data!;
   if (n.match === "hidden") {
-    return <p className="p-4 text-sm text-zinc-400">This is graded work with no AI help allowed, so the tutor’s notes aren’t shown beside it.</p>;
+    return (
+      <div className="flex flex-col gap-3 p-2">
+        <p className="p-2 text-sm text-zinc-400">This is graded work with no AI help allowed, so the tutor’s notes aren’t shown beside it.</p>
+        {n.videos.length > 0 && <VideosView picked={[]} moments={[]} videos={n.videos} section={n.section} />}
+      </div>
+    );
   }
 
   const hasRows = n.topics.some((t) => t.note_blocks.some((b) => b.kind === "cheat" && !failed(b)));
+  const moments = n.topics.flatMap((t) => t.note_blocks.filter((b) => b.kind === "concept" && b.video && !failed(b)));
+  const picked = n.exercise_moments;
+  const hasVideos = picked.length > 0 || moments.length > 0 || n.videos.length > 0;
   const cheat = view === "cheat" && hasRows;
+  const showVideos = view === "videos" && hasVideos;
+  const choices = [
+    { label: "Notes", value: "notes" as const, selected: !cheat && !showVideos },
+    ...(hasRows ? [{ label: "Cheat sheet", value: "cheat" as const, selected: cheat }] : []),
+    ...(hasVideos ? [{ label: `Videos (${picked.length + moments.length + n.videos.length})`, value: "videos" as const, selected: showVideos }] : []),
+  ];
 
   return (
     <div className="flex flex-col gap-3 p-2">
@@ -101,22 +119,19 @@ export function ExerciseNotes(props: { exerciseId: number; exerciseLabel: string
         />
       </label>
 
-      {hasRows && q.length < 2 && (
+      {choices.length > 1 && q.length < 2 && (
         <div role="tablist" aria-label="Show" className="flex gap-0.5 self-start rounded-lg border border-zinc-800 bg-zinc-900 p-[3px]">
-          {(["Notes", "Cheat sheet"] as const).map((label) => {
-            const selected = (label === "Cheat sheet") === cheat;
-            return (
-              <button
-                key={label}
-                role="tab"
-                aria-selected={selected}
-                onClick={() => setView(label === "Cheat sheet" ? "cheat" : "notes")}
-                className={`rounded-md px-3 py-1 text-[13px] ${selected ? "bg-zinc-700/70 text-zinc-100" : "text-zinc-400 hover:text-white"}`}
-              >
-                {label}
-              </button>
-            );
-          })}
+          {choices.map(({ label, value, selected }) => (
+            <button
+              key={value}
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setView(value)}
+              className={`rounded-md px-3 py-1 text-[13px] ${selected ? "bg-zinc-700/70 text-zinc-100" : "text-zinc-400 hover:text-white"}`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       )}
 
@@ -128,6 +143,8 @@ export function ExerciseNotes(props: { exerciseId: number; exerciseLabel: string
         ) : (
           hits.data?.filter((h) => !failed(h.block)).map((h) => <CompactBlock key={h.block.id} block={h.block} slug={slug} topic={h.topic_title} topicId={h.topic_id} />)
         )
+      ) : showVideos ? (
+        <VideosView picked={picked} moments={moments} videos={n.videos} section={n.section} />
       ) : n.topics.length === 0 ? (
         <p className="text-sm text-zinc-400">
           {n.course_has_notes
@@ -245,6 +262,102 @@ function CompactBlock({ block: b, slug, topic, topicId }: { block: NoteBlock; sl
           <span className="text-emerald-300">✓ Checked</span>
         )}
       </p>
+    </section>
+  );
+}
+
+/** The Videos view: the player on top; the moments picked for this exercise, worked examples
+ * first; the moments the topic's concepts point to (each starts the video where it's shown); then
+ * every video on the section and topics, folded once there are moments. */
+function VideosView(props: { picked: ExerciseMoment[]; moments: NoteBlock[]; videos: Video[]; section: string | null }) {
+  const { picked, moments, videos, section } = props;
+  const examples = picked.filter((m) => m.kind === "example");
+  const concepts = picked.filter((m) => m.kind === "concept");
+  return (
+    <VideoPlayerProvider>
+      <div className="flex flex-col gap-3">
+        <PlayerFrame />
+        {examples.length > 0 && (
+          <MomentList title="Worked examples" hint="A video solving a problem like this one.">
+            {examples.map((m) => (
+              <Moment key={`${m.id}-${m.at}`} heading={m.shows} video={m} />
+            ))}
+          </MomentList>
+        )}
+        {concepts.length + moments.length > 0 && (
+          <MomentList title="Concepts" hint="Where a video explains the ideas this exercise needs.">
+            {concepts.map((m) => (
+              <Moment key={`${m.id}-${m.at}`} heading={m.shows} video={m} />
+            ))}
+            {moments.map((b) => (
+              <Moment key={`note-${b.id}`} heading={b.heading} video={b.video!} />
+            ))}
+          </MomentList>
+        )}
+        {videos.length > 0 && (
+          <AllVideos videos={videos} title={section ? `All videos for §${section}` : "All videos for this topic"} folded={picked.length + moments.length > 0} />
+        )}
+      </div>
+    </VideoPlayerProvider>
+  );
+}
+
+function MomentList({ title, hint, children }: { title: string; hint: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-1 rounded-[10px] border border-zinc-800 bg-zinc-900 px-3.5 py-3">
+      <h3 className="text-[15px] font-semibold">{title}</h3>
+      <p className="mb-1 text-xs text-zinc-400">{hint}</p>
+      <ul className="flex flex-col gap-0.5">{children}</ul>
+    </section>
+  );
+}
+
+function Moment({ heading, video: v }: { heading: string; video: Video & { at: number; at_label: string; checked: boolean } }) {
+  const player = useVideoPlayer()!;
+  const current = player.playing?.video.id === v.id && player.playing.at === v.at;
+  return (
+    <li>
+      <button
+        onClick={() => player.play(v, v.at)}
+        className={`flex w-full flex-col gap-0.5 rounded-md px-2 py-1.5 text-left ${current ? "bg-zinc-800" : "hover:bg-zinc-800/60"}`}
+      >
+        <span className="text-[13px] font-medium text-zinc-100">{heading}</span>
+        <span className="text-xs text-zinc-400">
+          ▶ {shortTitle(v.title)} at {v.at_label}
+          {!v.checked && <span className="text-amber-300"> · Not checked yet</span>}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function AllVideos({ videos, title, folded }: { videos: Video[]; title: string; folded: boolean }) {
+  const player = useVideoPlayer()!;
+  const [open, setOpen] = useState(!folded);
+  return (
+    <section className="flex flex-col gap-1 rounded-[10px] border border-zinc-800 bg-zinc-900 px-3.5 py-3">
+      <button onClick={() => setOpen(!open)} className="group flex w-full items-baseline justify-between gap-2 text-left active:transform-none">
+        <h3 className="text-[15px] font-semibold">{title}</h3>
+        <span className="text-xs text-zinc-400 group-hover:text-white">{open ? "Hide" : `${videos.length} video${videos.length === 1 ? "" : "s"} · Show`}</span>
+      </button>
+      {open && (
+        <ul className="mt-1 flex flex-col gap-0.5">
+          {videos.map((v) => {
+            const current = player.playing?.video.id === v.id;
+            return (
+              <li key={v.id}>
+                <button
+                  onClick={() => player.play(v)}
+                  className={`flex w-full items-baseline gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] ${current ? "bg-zinc-800 text-white" : "text-zinc-300 hover:bg-zinc-800/60"}`}
+                >
+                  <span className="min-w-0 flex-1">{shortTitle(v.title)}</span>
+                  <span className="text-xs text-zinc-500">{current ? `Playing${player.playing!.at > 0 ? ` from ${clock(player.playing!.at)}` : ""}` : "▶ Play"}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }

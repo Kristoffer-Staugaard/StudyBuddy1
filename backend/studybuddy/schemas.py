@@ -716,6 +716,16 @@ class NoteVideoOut(VideoOut):
     checked: bool  # a second tutor chat watched (read) that part and confirmed it
 
 
+class ExerciseMomentOut(VideoOut):
+    """A moment of a video picked for an exercise: a worked example like it, or an idea it needs."""
+
+    at: int  # seconds
+    at_label: str  # "3:20"
+    kind: Literal["example", "concept"]
+    shows: str  # what the video shows from there, in one line
+    checked: bool  # a second tutor session read that part and confirmed it
+
+
 class NoteExerciseOut(BaseModel):
     id: int
     label: str
@@ -854,6 +864,9 @@ class ExerciseNotesOut(BaseModel):
     section: str | None  # the section that matched ("1.3"), or the exercise's own
     topics: list[TopicNotesOut]
     course_has_notes: bool
+    # The videos on its section and on its topics, in series order (also for graded work: it's a lookup).
+    videos: list[VideoOut] = []
+    exercise_moments: list["ExerciseMomentOut"] = []  # picked for this exercise by the tutor
 
 
 class NoteSearchHit(BaseModel):

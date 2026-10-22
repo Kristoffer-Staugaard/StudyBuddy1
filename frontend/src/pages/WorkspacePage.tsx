@@ -310,7 +310,7 @@ function SheetSide(props: {
           )}
           {course && exercise && (
             <button role="tab" aria-selected={showNotes} onClick={() => setChoice("notes")} className={tab(showNotes)}>
-              Notes
+              Help
             </button>
           )}
           {sheetMaterialId && (

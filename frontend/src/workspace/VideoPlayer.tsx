@@ -57,36 +57,7 @@ export function VideoList(props: { title: string; videos: Video[] | undefined; i
       </button>
       {open && (
         <>
-          {playing && (
-            <div className="space-y-1">
-              <div className="aspect-video overflow-hidden rounded-lg bg-black">
-                <iframe
-                  key={playing.key}
-                  title={playing.video.title}
-                  src={`https://www.youtube-nocookie.com/embed/${playing.video.youtube_id}?start=${playing.at}&autoplay=1&rel=0`}
-                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                  allowFullScreen
-                  className="h-full w-full"
-                />
-              </div>
-              <p className="flex items-baseline justify-between gap-3 text-xs text-zinc-400">
-                <span className="min-w-0">
-                  {playing.video.title}
-                  {playing.at > 0 && ` · from ${clock(playing.at)}`}
-                </span>
-                {/* The player's own "Watch on YouTube" opens a window from inside the frame, which
-                    some browsers drop: this is an ordinary link. */}
-                <a
-                  href={`https://www.youtube.com/watch?v=${playing.video.youtube_id}${playing.at > 0 ? `&t=${playing.at}s` : ""}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 text-zinc-300 hover:text-white"
-                >
-                  Open on YouTube ↗
-                </a>
-              </p>
-            </div>
-          )}
+          <PlayerFrame />
           <ul className="space-y-1">
             {(videos ?? []).map((v, i) => {
               const current = playing?.video.youtube_id === v.youtube_id;
@@ -107,6 +78,42 @@ export function VideoList(props: { title: string; videos: Video[] | undefined; i
         </>
       )}
     </section>
+  );
+}
+
+/** The page's player, playing what was last picked (nothing before that). */
+export function PlayerFrame() {
+  const playing = useVideoPlayer()?.playing;
+  if (!playing) return null;
+  return (
+    <div className="space-y-1">
+      <div className="aspect-video overflow-hidden rounded-lg bg-black">
+        <iframe
+          key={playing.key}
+          title={playing.video.title}
+          src={`https://www.youtube-nocookie.com/embed/${playing.video.youtube_id}?start=${playing.at}&autoplay=1&rel=0`}
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          className="h-full w-full"
+        />
+      </div>
+      <p className="flex items-baseline justify-between gap-3 text-xs text-zinc-400">
+        <span className="min-w-0">
+          {playing.video.title}
+          {playing.at > 0 && ` · from ${clock(playing.at)}`}
+        </span>
+        {/* The player's own "Watch on YouTube" opens a window from inside the frame, which
+            some browsers drop: this is an ordinary link. */}
+        <a
+          href={`https://www.youtube.com/watch?v=${playing.video.youtube_id}${playing.at > 0 ? `&t=${playing.at}s` : ""}`}
+          target="_blank"
+          rel="noreferrer"
+          className="shrink-0 text-zinc-300 hover:text-white"
+        >
+          Open on YouTube ↗
+        </a>
+      </p>
+    </div>
   );
 }
 

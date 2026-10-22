@@ -27,7 +27,7 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from studybuddy import claude_chat, claude_settings, inbox, mcp_server, notes
+from studybuddy import claude_chat, claude_settings, exercise_videos, inbox, mcp_server, notes
 from studybuddy.config import settings
 from studybuddy.db import SessionLocal, get_session
 from studybuddy.models import GRADED_KINDS, ClaudeJob, NoteBlock, Semester, Sheet, Topic
@@ -139,11 +139,32 @@ def waiting_check(db: Session) -> int:
     return notes_waiting + sum(v.get("check") == "unchecked" for v in moments if v)
 
 
+def _exercises(db: Session) -> list:
+    sem = _semester(db)
+    return exercise_videos.candidates(db, list(sem.courses)) if sem else []
+
+
+def waiting_exercise_videos(db: Session) -> int:
+    """Exercises not looked at for videos yet, or with a moment that failed its check."""
+    return sum(exercise_videos.needs_pick(e) for e in _exercises(db))
+
+
+def waiting_video_check(db: Session) -> int:
+    """Exercises whose video moments wait for a check."""
+    return sum(exercise_videos.needs_check(e) for e in _exercises(db))
+
+
 @dataclass(frozen=True)
 class Stage:
     label: str
     prompt: Callable[[], str]
     waiting: Callable[[Session], int]  # nothing waiting: the stage is skipped
+    # Do it again in a fresh session while work is left and the last one got some done: for work too
+    # big for one session (each session takes a few sheets).
+    repeat: bool = False
+
+
+MAX_REPEATS = 30
 
 
 STAGES: dict[str, Stage] = {
@@ -152,6 +173,9 @@ STAGES: dict[str, Stage] = {
     "notes": Stage("Write notes for new lectures", lambda: mcp_server.make_notes() + NOTES_SUFFIX, waiting_notes),
     # Its own session: the check is done by a Claude that didn't write the notes.
     "check": Stage("Check new notes", lambda: mcp_server.check_notes(), waiting_check),
+    "exvideos": Stage("Find videos for exercises", lambda: mcp_server.add_exercise_videos() + NOTES_SUFFIX, waiting_exercise_videos, repeat=True),
+    # Its own session again: the moments are checked by a Claude that didn't pick them.
+    "excheck": Stage("Check exercise videos", lambda: mcp_server.check_exercise_videos(), waiting_video_check, repeat=True),
 }
 
 # job → (title, its stages in order; each one is a fresh Claude Code session)
@@ -159,7 +183,8 @@ JOBS: dict[str, tuple[str, list[str]]] = {
     "split_sheets": ("Split new sheets", ["split"]),
     "import_inbox": ("Import new files", ["import"]),  # it splits the sheets it adds
     "notes": ("Notes for new lectures", ["notes", "check"]),
-    "process": ("Process new material", ["import", "split", "notes", "check"]),
+    "exercise_videos": ("Videos for exercises", ["exvideos", "excheck"]),
+    "process": ("Process new material", ["import", "split", "notes", "check", "exvideos", "excheck"]),
 }
 
 
@@ -232,7 +257,7 @@ class JobOut(BaseModel):
 
 
 class JobIn(BaseModel):
-    kind: Literal["split_sheets", "import_inbox", "notes", "process"]
+    kind: Literal["split_sheets", "import_inbox", "notes", "exercise_videos", "process"]
 
 
 class Waiting(BaseModel):
@@ -241,6 +266,8 @@ class Waiting(BaseModel):
     lectures: int  # lectures without notes
     fixes: int  # notes that failed their check
     check: int  # notes waiting for a check
+    exercise_videos: int  # exercises waiting for video moments
+    video_check: int  # exercises whose video moments wait for a check
 
 
 _running: dict[int, asyncio.subprocess.Process | None] = {}  # job id → its Claude Code process
@@ -366,13 +393,24 @@ async def run(job_id: int, from_stage: str | None = None) -> None:
                 now = datetime.now(UTC).isoformat()
                 if len(stages) > 1:
                     add_steps([{"at": now, "kind": "stage", "name": stage.label}])
-                if stage.waiting(db) == 0:
+                left = stage.waiting(db)
+                if left == 0:
                     add_steps([{"at": now, "kind": "text", "detail": "Nothing waiting here: skipped."}])
                     continue
-                ok, report = await _claude(job_id, stage.prompt(), add_steps)
-                db.refresh(job)
-                if job.status == "stopped":
-                    return
+                rounds = 0
+                while True:
+                    ok, report = await _claude(job_id, stage.prompt(), add_steps)
+                    db.refresh(job)
+                    if job.status == "stopped":
+                        return
+                    rounds += 1
+                    if not ok or not stage.repeat or rounds >= MAX_REPEATS:
+                        break
+                    prev, left = left, stage.waiting(db)
+                    if left == 0 or left >= prev:
+                        break
+                    reports.append((f"{stage.label} ({rounds})", report))
+                    add_steps([{"at": datetime.now(UTC).isoformat(), "kind": "text", "detail": f"{left} still waiting: going on in a fresh session."}])
                 if not ok and is_session_limit(report):
                     now_utc = datetime.now(UTC)
                     reset = reset_time(report, now_utc)
@@ -463,7 +501,8 @@ def list_jobs(limit: int = 20, db: Session = Depends(get_session)):
 @router.get("/jobs/waiting", response_model=Waiting)
 def waiting(db: Session = Depends(get_session)):
     """How much work is waiting for each job, for the buttons."""
-    return Waiting(split_sheets=waiting_split(db), import_inbox=waiting_import(db), lectures=waiting_lectures(db), fixes=waiting_fixes(db), check=waiting_check(db))
+    return Waiting(split_sheets=waiting_split(db), import_inbox=waiting_import(db), lectures=waiting_lectures(db), fixes=waiting_fixes(db), check=waiting_check(db),
+                   exercise_videos=waiting_exercise_videos(db), video_check=waiting_video_check(db))
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut)
