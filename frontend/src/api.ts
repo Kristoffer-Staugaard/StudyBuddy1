@@ -733,7 +733,7 @@ export interface ClaudeChatSummary {
 }
 
 export interface ClaudeChatDetail extends ClaudeChatSummary {
-  items: { role: "user" | "assistant"; text: string; label: string | null; tools: string[]; images: string[]; model: string | null; error: string | null }[];
+  items: { role: "user" | "assistant"; text: string; label: string | null; moved_to: string | null; tools: string[]; images: string[]; model: string | null; error: string | null }[];
 }
 
 /** A to do on the Overview, written by you. */

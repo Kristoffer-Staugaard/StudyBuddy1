@@ -13,6 +13,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   text: string; // what Claude gets (user) or has written so far (assistant)
   label?: string; // shown instead of a long prompt's text, e.g. "Help with exercise 1.5.9ab"
+  movedTo?: string; // sent from somewhere new in the chat (Claude was told): where, e.g. "DS820 Exercise sheet 3, exercise 1.5.10"
   tools: string[]; // StudyBuddy tools Claude used for this answer, in order
   images?: string[]; // photos sent with a message (ids)
   model?: string; // who answered, e.g. "Opus 5.5 · high effort"
@@ -69,6 +70,7 @@ export function useClaudeContext(screen: ScreenContext | null) {
 
 type StreamEvent =
   | { type: "chat"; id: number }
+  | { type: "moved"; place: string }
   | { type: "text"; text: string }
   | { type: "tool"; name: string }
   | { type: "warning"; message: string }
@@ -127,7 +129,7 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
       const c = await api.claudeChat(id);
       showChat(
         c.id,
-        c.items.map((m) => ({ id: nextId++, role: m.role, text: m.text, label: m.label ?? undefined, tools: m.tools, images: m.images, model: m.model ?? undefined, error: m.error ?? undefined, done: true })),
+        c.items.map((m) => ({ id: nextId++, role: m.role, text: m.text, label: m.label ?? undefined, movedTo: m.moved_to ?? undefined, tools: m.tools, images: m.images, model: m.model ?? undefined, error: m.error ?? undefined, done: true })),
       );
       setOpen(true);
     },
@@ -145,8 +147,8 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
       { id: nextId++, role: "user", text, label: options.label, tools: [], images },
       { id: nextId++, role: "assistant", text: "", tools: [] },
     ]);
-    const update = (change: (m: ChatMessage) => Partial<ChatMessage>) =>
-      setMessages((ms) => ms.map((m) => (m.id === answerId ? { ...m, ...change(m) } : m)));
+    const update = (change: (m: ChatMessage) => Partial<ChatMessage>, id = answerId) =>
+      setMessages((ms) => ms.map((m) => (m.id === id ? { ...m, ...change(m) } : m)));
 
     const s = screenRef.current;
     const controller = new AbortController();
@@ -166,6 +168,7 @@ export function ClaudeProvider({ children }: { children: ReactNode }) {
           chat.current = e.id;
           setChatId(e.id);
         }
+        else if (e.type === "moved") update(() => ({ movedTo: e.place }), answerId - 1); // the question, just before the answer
         else if (e.type === "text") update((m) => ({ text: m.text + e.text }));
         else if (e.type === "tool") update((m) => ({ tools: [...m.tools, e.name] }));
         else if (e.type === "warning") update(() => ({ warning: e.message }));

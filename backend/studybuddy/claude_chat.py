@@ -173,6 +173,7 @@ class MessageOut(BaseModel):
     role: Literal["user", "assistant"]
     text: str
     label: str | None
+    moved_to: str | None  # sent from somewhere new: where (its label, without the ids)
     tools: list[str]
     images: list[str]
     model: str | None
@@ -265,9 +266,24 @@ async def _claude(binary: str, message: str, session_id: str | None, context: st
             await proc.wait()
 
 
+def place(context: str) -> str:
+    """A context's label for people: "DS820 Exercise sheet 3, exercise 1.5.9ab · sheet id 16" → the part before the ids."""
+    return context.split(" · ")[0]
+
+
+def moved_note(context: str) -> str:
+    """Put before a message sent from somewhere new in the chat. The system prompt says where the user is
+    too, but a long conversation about the last exercise outweighs that one changed line."""
+    return f"(I've moved on. Now looking at: {context})\n\n"
+
+
 def _transcript(chat: ClaudeChat) -> str:
     """The saved chat as text, for a fresh session when Claude Code's own copy is gone."""
-    lines = [f"{'Me' if m.role == 'user' else 'You'}: {m.text}{' [with a photo]' if m.images else ''}" for m in chat.messages[:-1] if m.text or m.images]
+    lines = [
+        f"{'Me' if m.role == 'user' else 'You'}: {moved_note(m.moved_to) if m.moved_to else ''}{m.text}{' [with a photo]' if m.images else ''}"
+        for m in chat.messages[:-1]
+        if m.text or m.images
+    ]
     return "Our chat so far (your earlier session has expired):\n\n" + "\n\n".join(lines) + "\n\nNow: "
 
 
@@ -281,19 +297,27 @@ async def run_chat(body: ChatIn, db: Session) -> AsyncIterator[str]:
         title = (body.label or " ".join(body.message.split()) or "Photo")[:80]
         chat = ClaudeChat(key=body.key[:64], title=title, context_label=body.context[:300])
         db.add(chat)
+    context = body.context[:300]
+    # Somewhere else than the chat's last message (a page with no context of its own doesn't count).
+    moved = bool(chat.messages) and bool(context) and context != (chat.last_context or chat.context_label)
+    if context:
+        chat.last_context = context
     photos = [i for i in body.images if photo_path(i).exists()]
-    chat.messages.append(ClaudeMessage(role="user", text=body.message, label=body.label, images=photos))
+    chat.messages.append(ClaudeMessage(role="user", text=body.message, label=body.label, images=photos, moved_to=context if moved else None))
     chat.updated_at = datetime.now(UTC)
     db.commit()
     yield _event(type="chat", id=chat.id)
+    if moved:
+        yield _event(type="moved", place=place(context))
+    message = (moved_note(context) if moved else "") + body.message
 
     state: dict = {}
     try:
-        async for event in _claude(binary, body.message, chat.session_id, body.context, state, photos):
+        async for event in _claude(binary, message, chat.session_id, body.context, state, photos):
             yield event
         if state.get("resume_failed"):
             state = {}
-            async for event in _claude(binary, _transcript(chat) + body.message, None, body.context, state, photos):
+            async for event in _claude(binary, _transcript(chat) + message, None, body.context, state, photos):
                 yield event
         if state.get("done") and not state.get("error"):
             yield _event(type="done")
@@ -332,7 +356,7 @@ def get_chat(chat_id: int, db: Session = Depends(get_session)):
     c = db.get(ClaudeChat, chat_id)
     if c is None:
         raise HTTPException(404, "No such chat")
-    items = [MessageOut(role=m.role, text=m.text, label=m.label, tools=m.tools, images=m.images or [], model=m.model, error=m.error) for m in c.messages]
+    items = [MessageOut(role=m.role, text=m.text, label=m.label, moved_to=place(m.moved_to) if m.moved_to else None, tools=m.tools, images=m.images or [], model=m.model, error=m.error) for m in c.messages]
     return ChatDetail(**_summary(c), items=items)
 
 

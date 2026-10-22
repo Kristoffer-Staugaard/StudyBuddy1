@@ -507,6 +507,7 @@ class ClaudeChat(Base):
     key: Mapped[str] = mapped_column(String(64), default="", index=True)
     title: Mapped[str] = mapped_column(String(200))
     context_label: Mapped[str] = mapped_column(String(300), default="")  # what was on screen
+    last_context: Mapped[str | None] = mapped_column(String(300))  # where the latest message was sent from (None: context_label)
     session_id: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     updated_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
@@ -524,6 +525,7 @@ class ClaudeMessage(Base):
     role: Mapped[Literal["user", "assistant"]] = mapped_column(String(16))
     text: Mapped[str] = mapped_column(Text, default="")
     label: Mapped[str | None] = mapped_column(String(200))  # a prompt's short name, shown instead of its text
+    moved_to: Mapped[str | None] = mapped_column(String(300))  # sent from somewhere new in the chat: that place's context
     tools: Mapped[list] = mapped_column(JSON, default=list)  # StudyBuddy tools used for this answer
     images: Mapped[list] = mapped_column(JSON, default=list)  # photos sent with it: ids in data/chat-photos/
     model: Mapped[str | None] = mapped_column(String(64))  # who answered, e.g. "Opus 5.5 · high effort"

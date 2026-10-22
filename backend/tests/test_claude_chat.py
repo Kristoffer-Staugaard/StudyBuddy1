@@ -90,8 +90,8 @@ def test_chat_streams_claude_codes_answer_and_saves_it(fake, db):
     chat = client.get("/api/claude/chats/1").json()
     assert (chat["key"], chat["title"], chat["context_label"]) == ("exercise:20", "Help with 1", "DS820 sheet 3")
     assert chat["items"] == [
-        {"role": "user", "text": "help", "label": "Help with 1", "tools": [], "images": [], "model": None, "error": None},
-        {"role": "assistant", "text": "Let me look.\n\nHint: $x$", "label": None, "tools": ["get_sheet"], "images": [], "model": "Opus 5.5", "error": None},
+        {"role": "user", "text": "help", "label": "Help with 1", "moved_to": None, "tools": [], "images": [], "model": None, "error": None},
+        {"role": "assistant", "text": "Let me look.\n\nHint: $x$", "label": None, "moved_to": None, "tools": ["get_sheet"], "images": [], "model": "Opus 5.5", "error": None},
     ]
     assert db.get(ClaudeChat, 1).session_id == "s-1"
 
@@ -116,6 +116,31 @@ def test_an_expired_session_starts_over_with_the_saved_messages(fake, db):
     assert "--resume" not in got["argv"]
     assert "Me: first" in got["prompt"] and "You: Let me look." in got["prompt"] and got["prompt"].endswith("Now: second")
     assert db.get(ClaudeChat, 1).session_id == "s-1"
+
+
+def test_moving_on_to_another_exercise_in_the_same_chat_tells_claude(fake, db):
+    client = TestClient(app)
+    events(client.post("/api/claude/chat", json={"message": "hint?", "context": "DS820 sheet 3, exercise 1 · exercise id 20"}))
+    # Same place, or a page without a context of its own: nothing to say.
+    assert {"type": "moved", "place": "DS820 sheet 3, exercise 1"} not in events(client.post("/api/claude/chat", json={"message": "and?", "chat_id": 1, "context": "DS820 sheet 3, exercise 1 · exercise id 20"}))
+    events(client.post("/api/claude/chat", json={"message": "so?", "chat_id": 1}))
+    assert json.loads(fake.read_text())["prompt"] == "so?"
+
+    got = events(client.post("/api/claude/chat", json={"message": "hint?", "chat_id": 1, "context": "DS820 sheet 3, exercise 2 · exercise id 21"}))
+    assert got[:2] == [{"type": "chat", "id": 1}, {"type": "moved", "place": "DS820 sheet 3, exercise 2"}]
+    assert json.loads(fake.read_text())["prompt"] == "(I've moved on. Now looking at: DS820 sheet 3, exercise 2 · exercise id 21)\n\nhint?"
+    events(client.post("/api/claude/chat", json={"message": "thanks", "chat_id": 1, "context": "DS820 sheet 3, exercise 2 · exercise id 21"}))
+    assert json.loads(fake.read_text())["prompt"] == "thanks"  # told once
+
+    items = client.get("/api/claude/chats/1").json()["items"]
+    assert [m["moved_to"] for m in items if m["role"] == "user"] == [None, None, None, "DS820 sheet 3, exercise 2", None]
+    assert client.get("/api/claude/chats/1").json()["context_label"] == "DS820 sheet 3, exercise 1 · exercise id 20"  # where it started
+
+    # Claude Code's copy gone: the replay keeps the note where it was.
+    db.get(ClaudeChat, 1).session_id = "gone"
+    db.commit()
+    events(client.post("/api/claude/chat", json={"message": "last", "chat_id": 1, "context": "DS820 sheet 3, exercise 2 · exercise id 21"}))
+    assert "Me: (I've moved on. Now looking at: DS820 sheet 3, exercise 2 · exercise id 21)\n\nhint?" in json.loads(fake.read_text())["prompt"]
 
 
 def test_chat_reports_claude_codes_error(fake, db):

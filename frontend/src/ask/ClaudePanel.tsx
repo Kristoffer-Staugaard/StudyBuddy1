@@ -311,27 +311,36 @@ function ChatRow({ chat: c, current, onOpen, onDelete }: { chat: ClaudeChatSumma
 function UserMessage({ m }: { m: ChatMessage }) {
   const [zoom, setZoom] = useState<string | null>(null);
   return (
-    <div className="ml-8 flex flex-col items-end gap-1.5 self-end">
-      {m.images && m.images.length > 0 && (
-        <div className="flex flex-wrap justify-end gap-1.5">
-          {m.images.map((id) => (
-            <button key={id} onClick={() => setZoom(id)} aria-label="Show the photo larger" className="press-card overflow-hidden rounded-xl border border-zinc-700">
-              <img src={claudePhotoUrl(id)} alt="Photo sent to Claude" className="max-h-40 max-w-56 object-cover" />
-            </button>
-          ))}
+    <>
+      {m.movedTo && (
+        <div className="flex items-center gap-2 text-xs text-zinc-500" title="Claude was told you moved on">
+          <span className="h-px flex-1 bg-zinc-800" />
+          <span className="max-w-[80%] truncate">Now on {m.movedTo}</span>
+          <span className="h-px flex-1 bg-zinc-800" />
         </div>
       )}
-      {(m.label ?? m.text) && (
-        <div className="rounded-2xl rounded-br-md bg-[#1a2230] px-3.5 py-2 text-sm whitespace-pre-wrap" title={m.label ? m.text : undefined}>
-          {m.label ?? m.text}
-        </div>
-      )}
-      {zoom && (
-        <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6" onClick={() => setZoom(null)}>
-          <img src={claudePhotoUrl(zoom)} alt="Photo sent to Claude" className="max-h-full max-w-full rounded-lg" />
-        </div>
-      )}
-    </div>
+      <div className="ml-8 flex flex-col items-end gap-1.5 self-end">
+        {m.images && m.images.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-1.5">
+            {m.images.map((id) => (
+              <button key={id} onClick={() => setZoom(id)} aria-label="Show the photo larger" className="press-card overflow-hidden rounded-xl border border-zinc-700">
+                <img src={claudePhotoUrl(id)} alt="Photo sent to Claude" className="max-h-40 max-w-56 object-cover" />
+              </button>
+            ))}
+          </div>
+        )}
+        {(m.label ?? m.text) && (
+          <div className="rounded-2xl rounded-br-md bg-[#1a2230] px-3.5 py-2 text-sm whitespace-pre-wrap" title={m.label ? m.text : undefined}>
+            {m.label ?? m.text}
+          </div>
+        )}
+        {zoom && (
+          <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-6" onClick={() => setZoom(null)}>
+            <img src={claudePhotoUrl(zoom)} alt="Photo sent to Claude" className="max-h-full max-w-full rounded-lg" />
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 
