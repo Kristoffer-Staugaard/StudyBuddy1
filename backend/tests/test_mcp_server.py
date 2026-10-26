@@ -398,6 +398,26 @@ async def test_the_tutor_sees_screenshots_in_a_problem(api):
 
 
 @pytest.mark.anyio
+async def test_the_tutor_sees_your_screenshot_of_a_book_exercise(api):
+    from PIL import Image as PILImage
+    import io
+    rosen = add_book(api, "DS820", "Textbook: Rosen", ["1.5 Nested Quantifiers", "Exercises\n1. Translate."],
+                     [[1, "1.5 Nested Quantifiers", 1]])
+    m = add_pdf(api, "DS820", "sheet", "Sheet 5", ["Section 1.5: Exercise 40"])
+    s = api.post(f"/api/sheets/{m['sheet_id']}/exercises", json={"spec": "1.5.40"}).json()
+    api.patch(f"/api/sheets/{s['id']}", json={"book_id": rosen["id"]})
+    ex = s["exercises"][0]["id"]
+    buf = io.BytesIO()
+    PILImage.new("RGB", (300, 80), "white").save(buf, "PNG")
+    assert api.post(f"/api/exercises/{ex}/book-screenshots", files={"file": ("b.png", buf.getvalue(), "image/png")}).status_code == 201
+    async with Client(mcp_server.server) as client:
+        sheet = texts(await client.call_tool("get_sheet", {"sheet_id": s["id"]}))
+        r = await client.call_tool("get_my_work", {"exercise_id": ex})
+    assert "added a screenshot of it from the book" in sheet
+    assert "The exercise as printed in the book: 1 screenshot(s)" in texts(r) and len(images(r)) == 1
+
+
+@pytest.mark.anyio
 async def test_answer_boxes_are_checked_at_once_without_giving_the_answer_away(api):
     lecture = add_pdf(api, "DS820", "lecture", "Lecture 5", ["Negation"])
     src = [{"material_id": lecture["id"], "pages": "1"}]

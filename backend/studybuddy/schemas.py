@@ -664,6 +664,8 @@ class BookExerciseOut(BaseModel):
     message: str | None = None  # why it wasn't found
     page: int | None = None  # to open the book at
     images: list[str] = []  # the exercise cut out of the page, in reading order
+    # Your own screenshots of it, shown instead of the cut-out when there are any.
+    own_images: list[ProblemImageOut] = []
 
 
 class LibraryVisitOut(BaseModel):

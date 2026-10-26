@@ -375,6 +375,8 @@ def get_sheet(sheet_id: int) -> str:
                 ref = book_exercises.locate(e) if s.book else {}
                 if ref.get("found"):
                     extra += f" · book {ref['number']}, p. {ref['page']}"
+                if e.book_screenshots and s.ai_policy != "no_ai":
+                    extra += " · the user added a screenshot of it from the book: get_my_work shows it"
                 lines.append(f"- {e.label} (exercise {e.id}): {_status(e.status, e.confidence)}{extra}")
                 if e.prompt_md.strip() and s.ai_policy != "no_ai":
                     lines.append(f"  Question text (written or pasted in by the user):\n{e.prompt_md}")
@@ -524,7 +526,8 @@ def read_pages(material_id: int, pages_spec: str = "1-3", as_images: bool = Fals
 @server.tool(annotations=READ_ONLY)
 def get_my_work(exercise_id: int) -> list[str | Image]:
     """The user's own answer to an exercise: notes (Markdown/LaTeX), code with its last output,
-    and photos of handwritten work. Use it to check their attempt."""
+    and photos of handwritten work. Use it to check their attempt. Also shows the exercise itself
+    when the user added a screenshot of it from the book."""
     with _db() as db:
         e = _get(db, Exercise, exercise_id)
         s = e.sheet
@@ -541,6 +544,12 @@ def get_my_work(exercise_id: int) -> list[str | Image]:
             shots = [p for p in shots if p is not None and p.exercise_id == e.id]
             for i, shot in enumerate(shots[:MAX_IMAGES], 1):
                 out.append(f"Screenshot {i} in the problem (/api/problem-images/{shot.id}):")
+                out.append(Image(data=storage.absolute(shot.file_path).read_bytes(), format="jpeg"))
+        if e.book_screenshots and s.ai_policy != "no_ai":
+            # Added where the book's page couldn't be cut out (or the cut-out was wrong): trust it over find_in_book.
+            shots = e.book_screenshots
+            out.append(f"The exercise as printed in the book: {len(shots)} screenshot(s) the user added. Read it from these.")
+            for shot in shots[:MAX_IMAGES]:
                 out.append(Image(data=storage.absolute(shot.file_path).read_bytes(), format="jpeg"))
         if e.help:
             out.append(f"It's a tutor-made practice problem ({practice.RUNGS[e.help.rung]}):\n" + "\n".join(_help_lines(db, e.help)))

@@ -398,6 +398,7 @@ export interface BookExercise {
   message: string | null; // why it wasn't found
   page: number | null;
   images: string[]; // URLs, in reading order
+  own_images: ProblemImage[]; // your own screenshots of it: shown instead of the cut-out
 }
 
 export interface InboxPdf {
@@ -914,6 +915,12 @@ export const api = {
   backupStatus: () => request<BackupStatus>("/backup"),
   recentWork: (slug: string) => request<RecentWork>(`/semesters/${slug}/recent-work`),
   exerciseInBook: (exerciseId: number) => request<BookExercise>(`/exercises/${exerciseId}/book`),
+  addBookScreenshot: (exerciseId: number, file: File | Blob) => {
+    const form = new FormData();
+    form.append("file", file, file instanceof File ? file.name : "screenshot");
+    return request<BookExercise>(`/exercises/${exerciseId}/book-screenshots`, { method: "POST", body: form });
+  },
+  removeBookScreenshot: (imageId: number) => request<BookExercise>(`/book-screenshots/${imageId}`, { method: "DELETE" }),
 };
 
 export const materialFileUrl = (id: number) => `/api/materials/${id}/file`;

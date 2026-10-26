@@ -12,13 +12,19 @@ which book (Sheet.book_id), and its exercise labels are read as book references:
 Labels that aren't book references ("C2", "Rep. test", "R lab") get nothing. Where an exercise is
 (page and the area to cut out) is looked up once and kept on the exercise (Exercise.book_ref);
 the images are rendered when asked for.
+
+Where the exercise can't be found or cut out (or the cut-out is wrong), you can add your own
+screenshots of it (ProblemImage with book=True). They're shown instead of the cut-out, and kept
+when the label changes.
 """
 
 import hashlib
 import re
 
 import pymupdf
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -26,12 +32,14 @@ from sqlalchemy.orm import Session
 from studybuddy import books, storage
 from studybuddy.common import get_or_404
 from studybuddy.db import get_session
-from studybuddy.models import Exercise, Material, Sheet
+from studybuddy.images import NotAnImage, normalize_photo
+from studybuddy.models import Exercise, Material, ProblemImage, Sheet
 from studybuddy.pdf import read_pdf_info
-from studybuddy.schemas import BookExerciseOut
+from studybuddy.schemas import BookExerciseOut, ProblemImageOut
 
 router = APIRouter()
 
+MAX_OWN = 4  # screenshots of one exercise: enough for one that runs over a page or two
 VERSION = 7  # bump when the lookup changes, so stored locations are redone
 
 _SECTIONED = re.compile(
@@ -160,7 +168,12 @@ def to_out(exercise: Exercise, ref: dict) -> BookExerciseOut:
         message=ref.get("message"),
         page=ref.get("page"),
         images=[f"/api/exercises/{exercise.id}/book/{i}.png?v={version}" for i in range(len(ref.get("clips", [])))],
+        own_images=[_image_out(i) for i in exercise.book_screenshots],
     )
+
+
+def _image_out(image: ProblemImage) -> ProblemImageOut:
+    return ProblemImageOut(id=image.id, url=f"/api/problem-images/{image.id}", width=image.width, height=image.height)
 
 
 @router.get("/exercises/{exercise_id}/book", response_model=BookExerciseOut)
@@ -185,3 +198,39 @@ def exercise_image(exercise_id: int, index: int, db: Session = Depends(get_sessi
         png = doc[page - 1].get_pixmap(matrix=pymupdf.Matrix(2.5, 2.5), clip=pymupdf.Rect(rect)).tobytes("png")
     # The URL changes with the label (?v=…), so the browser may keep it.
     return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=604800"})
+
+
+@router.post("/exercises/{exercise_id}/book-screenshots", response_model=BookExerciseOut, status_code=201)
+def add_book_screenshot(exercise_id: int, file: Annotated[UploadFile, File()], db: Session = Depends(get_session)):
+    """Your own screenshot of the exercise in the book, shown instead of the cut-out."""
+    exercise = get_or_404(db, Exercise, exercise_id)
+    ref = locate(exercise)
+    if not ref.get("applies"):
+        raise HTTPException(400, "This exercise isn't from the book.")
+    if len(exercise.book_screenshots) >= MAX_OWN:
+        raise HTTPException(400, f"That's {MAX_OWN} screenshots already: remove one first.")
+    try:
+        jpeg, width, height = normalize_photo(file.file)
+    except NotAnImage as e:
+        raise HTTPException(400, str(e))
+    relpath = storage.save_answer_photo(exercise.id, jpeg, folder="problems")
+    exercise.problem_images.append(ProblemImage(file_path=relpath, width=width, height=height, book=True))
+    try:
+        db.commit()
+    except Exception:
+        storage.delete_answer_photo(relpath)
+        raise
+    return to_out(exercise, ref)
+
+
+@router.delete("/book-screenshots/{image_id}", response_model=BookExerciseOut)
+def remove_book_screenshot(image_id: int, db: Session = Depends(get_session)):
+    image = get_or_404(db, ProblemImage, image_id)
+    if not image.book:
+        raise HTTPException(404, f"Unknown book screenshot {image_id}")
+    exercise = get_or_404(db, Exercise, image.exercise_id)
+    relpath = image.file_path
+    exercise.problem_images.remove(image)
+    db.commit()
+    storage.delete_answer_photo(relpath)
+    return to_out(exercise, locate(exercise))

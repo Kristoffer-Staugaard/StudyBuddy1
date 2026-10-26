@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime
 from typing import Literal
 
-from sqlalchemy import DDL, JSON, ForeignKey, String, Text, UniqueConstraint, event
+from sqlalchemy import DDL, JSON, ForeignKey, String, Text, UniqueConstraint, event, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from studybuddy.db import Base
@@ -186,6 +186,13 @@ class Exercise(Base):
     def rung(self) -> str | None:
         return self.help.rung if self.help else None
 
+    @property
+    def book_screenshots(self) -> list["ProblemImage"]:
+        """Your own screenshots of the exercise in the book, in order (see ProblemImage.book)."""
+        # By id, the order they were added in (created_at can't be compared: saved ones come back
+        # from SQLite without a timezone, a just-added one still has one).
+        return sorted((i for i in self.problem_images if i.book), key=lambda i: i.id)
+
 
 class StatusEvent(Base):
     """History of status changes, for pace and burndown charts later."""
@@ -247,7 +254,8 @@ class AnswerPhoto(Base):
 
 class ProblemImage(Base):
     """A screenshot or photo pasted into a problem's text, which shows it as
-    ![](/api/problem-images/<id>). Stored as JPEG at data/<file_path>."""
+    ![](/api/problem-images/<id>), or (book=True) your own screenshot of a book exercise, shown
+    instead of the cut-out (see studybuddy.book_exercises). Stored as JPEG at data/<file_path>."""
 
     __tablename__ = "problem_image"
 
@@ -256,6 +264,7 @@ class ProblemImage(Base):
     file_path: Mapped[str] = mapped_column(String(512))
     width: Mapped[int]
     height: Mapped[int]
+    book: Mapped[bool] = mapped_column(default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 

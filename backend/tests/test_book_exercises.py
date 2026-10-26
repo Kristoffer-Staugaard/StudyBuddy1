@@ -159,3 +159,45 @@ def test_a_renamed_exercise_is_looked_up_again(ctx):
     again = book(client, e)
     assert again["number"] == "1.5.3" and again["images"][0] != first  # new picture, new URL
     assert json.dumps(clips(db, e)) != "[]"
+
+
+def screenshot():
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGB", (400, 120), "white").save(buf, "PNG")
+    return ("shot.png", buf.getvalue(), "image/png")
+
+
+def test_your_own_screenshot_of_a_book_exercise(ctx):
+    db, client = ctx
+    add_pdf(client, "DS820", "reading", "Textbook: Rosen", rosen_like())
+    s = sheet(client, "DS820", "Sheet 1", "Section 1.5: Exercise 1", "1.5.1, 1.5.40, C2")
+    ids = {e["label"]: e["id"] for e in s["exercises"]}
+    missing = ids["1.5.40"]
+    assert not book(client, missing)["found"] and book(client, missing)["own_images"] == []
+
+    r = client.post(f"/api/exercises/{missing}/book-screenshots", files={"file": screenshot()})
+    assert r.status_code == 201, r.text
+    [shot] = r.json()["own_images"]
+    assert (shot["width"], shot["height"]) == (400, 120) and client.get(shot["url"]).content[:2] == b"\xff\xd8"
+    assert book(client, missing)["own_images"] == [shot]
+
+    # Kept when the label changes; pasted problem screenshots aren't counted as book ones.
+    client.patch(f"/api/exercises/{missing}", json={"label": "1.5.41"})
+    assert book(client, missing)["own_images"] == [shot]
+    pasted = client.post(f"/api/exercises/{missing}/problem-images", files={"file": screenshot()}).json()
+    assert client.delete(f"/api/book-screenshots/{pasted['id']}").status_code == 404
+
+    # Not for exercises that aren't from the book, and at most four.
+    assert client.post(f"/api/exercises/{ids['C2']}/book-screenshots", files={"file": screenshot()}).status_code == 400
+    db.expire_all()  # like a new request: the saved ones come back from the database
+    for _ in range(3):
+        assert client.post(f"/api/exercises/{missing}/book-screenshots", files={"file": screenshot()}).status_code == 201
+    assert client.post(f"/api/exercises/{missing}/book-screenshots", files={"file": screenshot()}).status_code == 400
+
+    r = client.delete(f"/api/book-screenshots/{shot['id']}")
+    assert r.status_code == 200 and len(r.json()["own_images"]) == 3 and shot not in r.json()["own_images"]
+    assert client.get(shot["url"]).status_code == 404
