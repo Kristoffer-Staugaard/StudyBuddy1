@@ -1572,6 +1572,25 @@ def check_my_work(course: str, exercise: str) -> str:
     )
 
 
+@server.prompt(title="Check my sheet")
+def check_my_sheet(course: str, sheet: str) -> str:
+    """Have your saved answers to every exercise on a sheet checked, e.g. course "DS820", sheet "3"."""
+    return (
+        f"Check my answers to {course} exercise sheet {sheet}, every exercise I've saved work for. Work like this:\n"
+        f"1. Find the sheet with list_sheets (\"{course}\", which \"all\") and open it with get_sheet. If it's graded "
+        "work, follow its rule: HINTS ONLY means hints, never a fix; NO AI means don't check it at all, say so and stop.\n"
+        "2. For each exercise in order, read my work (get_my_work). Exercises with nothing saved: skip them and list "
+        "them at the end.\n"
+        "3. For each one with work: read the exercise (read_pages on the sheet, or find_in_book for textbook "
+        "exercises) and solve it yourself first, then compare step by step like a strict but kind examiner. Don't "
+        "call it correct unless it is.\n"
+        "4. Give each exercise one line to start: ✓ correct, ✗ wrong (the first real mistake, precisely), or "
+        "⚠ incomplete (what's missing). Under a ✗ or ⚠, a hint to fix it, not the fix.\n"
+        "5. End with a short summary: how many are correct, which need another look, and which have no work yet. "
+        "Then offer to mark the correct ones as done with update_exercise; don't mark anything before I say yes."
+    )
+
+
 if __name__ == "__main__":
     backups.start_schedule()  # Claude Desktop runs this even when the web app is closed
     server.run()

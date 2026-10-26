@@ -170,7 +170,7 @@ async def test_prompts(api):
     async with Client(mcp_server.server) as client:
         names = {p.name for p in (await client.list_prompts()).prompts}
         assert names == {"study_session", "help_with_exercise", "check_my_work", "practice_topic", "practice_sheet", "check_practice", "make_notes", "check_notes", "add_videos",
-                         "add_exercise_videos", "check_exercise_videos"}
+                         "add_exercise_videos", "check_exercise_videos", "check_my_sheet"}
         p = await client.get_prompt("check_my_work", {"course": "DS827", "exercise": "W41 problem 2"})
         assert "W41 problem 2" in p.messages[0].content.text
         p = await client.get_prompt("practice_topic", {"topic": "proof by induction"})  # course is optional

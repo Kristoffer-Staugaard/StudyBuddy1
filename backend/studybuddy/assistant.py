@@ -22,6 +22,7 @@ PROMPTS: dict[str, tuple[Group, str]] = {
     "study_session": ("unstuck", "Only reads"),
     "help_with_exercise": ("unstuck", "Only reads (offers to mark the exercise when you're done)"),
     "check_my_work": ("check", "Only reads"),
+    "check_my_sheet": ("check", "Only reads (offers to mark the correct ones done)"),
     "check_practice": ("check", "Marks practice problems checked or failed"),
     "practice_topic": ("practice", "Adds a practice set (waiting for a check)"),
     "practice_sheet": ("practice", "Adds practice sets, one per topic (waiting for a check)"),
